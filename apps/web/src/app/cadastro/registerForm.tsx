@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useActionState, useState, type ChangeEvent } from "react";
-import { GACButton } from "@/components/gac/gacButton";
-import { ErrorIcon } from "@/components/gac/errorIcon";
-import { EmailIcon, LockIcon, UserIcon } from "@/components/gac/fieldIcons";
-import { GACInput } from "@/components/gac/gacInput";
+import { Button } from "@/components/atoms/button";
+import { ErrorIcon } from "@/components/atoms/errorIcon";
+import { EmailIcon, LockIcon, UserIcon } from "@/components/atoms/fieldIcons";
+import { Input } from "@/components/molecules/input";
 import { registerUser } from "./actions";
 import { initialRegisterState } from "./registerState";
 import { RegisterSuccess } from "./registerSuccess";
@@ -53,7 +53,7 @@ export const RegisterForm = () => {
           </p>
         ) : null}
 
-        <GACInput
+        <Input
           id="name"
           name="name"
           label="Nome"
@@ -66,7 +66,7 @@ export const RegisterForm = () => {
           error={fieldErrors.name}
         />
 
-        <GACInput
+        <Input
           id="email"
           name="email"
           label="E-mail"
@@ -79,7 +79,7 @@ export const RegisterForm = () => {
           error={fieldErrors.email}
         />
 
-        <GACInput
+        <Input
           id="password"
           name="password"
           label="Senha"
@@ -93,13 +93,13 @@ export const RegisterForm = () => {
           onChange={handlePasswordChange}
         />
 
-        <GACButton
+        <Button
           type="submit"
           pending={pending}
           loadingText="Criando conta…"
         >
           Criar conta
-        </GACButton>
+        </Button>
       </form>
       <p className="mt-6 text-center text-sm text-navy-muted">
         Já tem conta?{" "}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuthShell } from "@/components/gac/authShell";
+import { AuthShell } from "@/components/templates/authShell";
 import { CarteiraContent } from "./carteiraContent";
 
 export const metadata: Metadata = {

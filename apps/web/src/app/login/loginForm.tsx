@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { ErrorIcon } from "@/components/gac/errorIcon";
+import { ErrorIcon } from "@/components/atoms/errorIcon";
 import {
   EmailIcon,
   EyeIcon,
   EyeOffIcon,
   LockIcon,
-} from "@/components/gac/fieldIcons";
-import { GACButton } from "@/components/gac/gacButton";
-import { GACCheckbox } from "@/components/gac/gacCheckbox";
-import { GACInput } from "@/components/gac/gacInput";
+} from "@/components/atoms/fieldIcons";
+import { Button } from "@/components/atoms/button";
+import { Checkbox } from "@/components/molecules/checkbox";
+import { Input } from "@/components/molecules/input";
 import { loginUser } from "./actions";
 import { initialLoginState } from "./loginState";
 
@@ -45,7 +45,7 @@ export const LoginForm = () => {
           </p>
         ) : null}
 
-        <GACInput
+        <Input
           id="email"
           name="email"
           label="E-mail"
@@ -58,7 +58,7 @@ export const LoginForm = () => {
           error={fieldErrors.email}
         />
 
-        <GACInput
+        <Input
           id="password"
           name="password"
           label="Senha"
@@ -84,15 +84,15 @@ export const LoginForm = () => {
           }
         />
 
-        <GACCheckbox
+        <Checkbox
           name="remember"
           label="Lembrar de mim"
           defaultChecked={values.remember}
         />
 
-        <GACButton type="submit" pending={pending} loadingText="Entrando…">
+        <Button type="submit" pending={pending} loadingText="Entrando…">
           Entrar
-        </GACButton>
+        </Button>
       </form>
 
       <p className="mt-6 text-center text-sm text-navy-muted">

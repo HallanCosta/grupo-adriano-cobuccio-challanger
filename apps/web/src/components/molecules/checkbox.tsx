@@ -1,10 +1,10 @@
 import type { ComponentProps, ReactNode } from "react";
 
-export type GACCheckboxProps = Omit<ComponentProps<"input">, "type"> & {
+export type CheckboxProps = Omit<ComponentProps<"input">, "type"> & {
   label: ReactNode;
 };
 
-export const GACCheckbox = ({ label, className, ...inputProps }: GACCheckboxProps) => (
+export const Checkbox = ({ label, className, ...inputProps }: CheckboxProps) => (
   <label className="flex cursor-pointer items-center gap-2 text-sm text-navy-muted select-none">
     <span className="relative grid size-4 shrink-0 place-items-center">
       <input
