@@ -20,7 +20,7 @@ import {
  */
 
 export const accountType = pgEnum('account_type', [
-  'USER_WALLET',
+  'USER',
   'EXTERNAL_CASH',
   'SYSTEM_EQUITY',
 ]);
@@ -69,7 +69,7 @@ export const accounts = pgTable(
   },
   (table) => [
     unique('accounts_public_id_unique').on(table.publicId),
-    // One wallet per user. NULLs (system accounts) don't collide.
+    // One account per user. NULLs (system accounts) don't collide.
     unique('accounts_user_id_unique').on(table.userId),
     // At most one system account of each type (EXTERNAL_CASH, SYSTEM_EQUITY).
     uniqueIndex('accounts_system_type_unique')
@@ -77,7 +77,7 @@ export const accounts = pgTable(
       .where(sql`user_id IS NULL`),
     check(
       'accounts_owner_matches_type',
-      sql`(type = 'USER_WALLET' AND user_id IS NOT NULL) OR (type <> 'USER_WALLET' AND user_id IS NULL)`,
+      sql`(type = 'USER' AND user_id IS NOT NULL) OR (type <> 'USER' AND user_id IS NULL)`,
     ),
   ],
 );

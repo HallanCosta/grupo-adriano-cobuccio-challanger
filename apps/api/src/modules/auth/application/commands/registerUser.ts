@@ -20,8 +20,8 @@ export type RegisteredUser = {
 };
 
 /**
- * Creates the user and its USER_WALLET account (no ledger entries, so
- * the balance reads as 0) in one transaction: if the wallet can't be
+ * Creates the user and its USER account (no ledger entries, so
+ * the balance reads as 0) in one transaction: if the account can't be
  * created, the user isn't either.
  */
 @Injectable()
@@ -44,7 +44,7 @@ export class RegisterUser {
         { name, email, passwordHash },
         tx,
       );
-      await this.accounts.openUserWallet(created.id, tx);
+      await this.accounts.openUserAccount(created.id, tx);
       return created;
     });
 

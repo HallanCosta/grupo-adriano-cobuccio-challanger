@@ -7,7 +7,7 @@ import { AppModule } from '@/appModule.js';
 import { UnitOfWork } from '@/shared/application/ports/unitOfWork.js';
 import {
   AccountType,
-  SYSTEM_WALLET_OPENING_CENTS,
+  SYSTEM_ACCOUNT_OPENING_CENTS,
 } from '@/modules/ledger/domain/accountType.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
@@ -160,10 +160,10 @@ describe('accounts (e2e)', () => {
       {
         account_type: 'EXTERNAL_CASH',
         amount: '-10000',
-        balance_after: String(SYSTEM_WALLET_OPENING_CENTS - 10_000n),
+        balance_after: String(SYSTEM_ACCOUNT_OPENING_CENTS - 10_000n),
       },
       {
-        account_type: 'USER_WALLET',
+        account_type: 'USER',
         amount: '10000',
         balance_after: '10000',
       },
@@ -263,17 +263,17 @@ describe('accounts (e2e)', () => {
       (row) => row.account_type === 'EXTERNAL_CASH',
     );
     const account = result.rows.find(
-      (row) => row.account_type === 'USER_WALLET',
+      (row) => row.account_type === 'USER',
     );
     expect(BigInt(cash?.last_balance ?? '0')).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 1_500n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 1_500n,
     );
     expect(BigInt(account?.last_balance ?? '0')).toBe(1_500n);
   });
 
   it('returns 422 when EXTERNAL_CASH cannot cover the amount and does not post', async () => {
     const { token, userId } = await registerAndSignIn();
-    const tooMuch = Number(SYSTEM_WALLET_OPENING_CENTS) + 1;
+    const tooMuch = Number(SYSTEM_ACCOUNT_OPENING_CENTS) + 1;
 
     const response = await deposit(
       token,
@@ -297,7 +297,7 @@ describe('accounts (e2e)', () => {
 
     await deposit(
       token,
-      { amount: Number(SYSTEM_WALLET_OPENING_CENTS), method: 'Pix' },
+      { amount: Number(SYSTEM_ACCOUNT_OPENING_CENTS), method: 'Pix' },
       'drain',
     ).expect(201);
 
@@ -309,7 +309,7 @@ describe('accounts (e2e)', () => {
     expect(response.body.code).toBe('INSUFFICIENT_SYSTEM_FUNDS');
 
     const account = await getAccount(token).expect(200);
-    expect(account.body.balance).toBe(Number(SYSTEM_WALLET_OPENING_CENTS));
+    expect(account.body.balance).toBe(Number(SYSTEM_ACCOUNT_OPENING_CENTS));
   });
 
   it('replays an idempotent retry without posting twice', async () => {

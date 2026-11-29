@@ -51,7 +51,7 @@ describe('POST /auth/register (e2e)', () => {
   const register = (body: object) =>
     request(app.getHttpServer()).post('/auth/register').send(body);
 
-  it('creates the user and a USER_WALLET account with balance 0', async () => {
+  it('creates the user and a USER account with balance 0', async () => {
     await startApp();
 
     const res = await register({
@@ -74,12 +74,12 @@ describe('POST /auth/register (e2e)', () => {
 
     const accounts = await db.query(
       'SELECT user_id, type, public_id FROM accounts WHERE type = $1',
-      ['USER_WALLET'],
+      ['USER'],
     );
     expect(accounts.rows).toHaveLength(1);
     expect(accounts.rows[0]).toMatchObject({
       user_id: res.body.id,
-      type: 'USER_WALLET',
+      type: 'USER',
     });
     expect(accounts.rows[0].public_id).toMatch(
       publicIdPattern(PublicIdPrefix.account),
@@ -160,10 +160,10 @@ describe('POST /auth/register (e2e)', () => {
     expect(res.body.errors).toHaveLength(3);
   });
 
-  it('does not persist the user when the wallet creation fails', async () => {
+  it('does not persist the user when the account creation fails', async () => {
     await startApp((builder) => {
       builder.overrideProvider(AccountRepository).useValue({
-        openUserWallet: () => Promise.reject(new Error('boom')),
+        openUserAccount: () => Promise.reject(new Error('boom')),
       });
     });
 

@@ -3,8 +3,8 @@ import type { Account } from '@/modules/ledger/domain/account.js';
 import type { AccountType } from '@/modules/ledger/domain/accountType.js';
 
 export abstract class AccountRepository {
-  /** Opens the USER_WALLET account of a user, with no ledger entries (balance 0). */
-  abstract openUserWallet(
+  /** Opens the USER account of a user, with no ledger entries (balance 0). */
+  abstract openUserAccount(
     userId: string,
     tx: TransactionContext,
   ): Promise<Account>;
