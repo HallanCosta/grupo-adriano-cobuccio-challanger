@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { UserIcon } from "./fieldIcons";
+import { UserIcon } from "@/components/atoms/fieldIcons";
 
 type AuthCardHeaderProps = {
   title: string;

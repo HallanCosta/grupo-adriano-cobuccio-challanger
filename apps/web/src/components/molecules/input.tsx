@@ -1,9 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Input } from "@/components/input";
-import { ErrorIcon } from "./errorIcon";
+import { ErrorIcon } from "@/components/atoms/errorIcon";
 
-export type GACInputProps = Omit<
-  ComponentProps<typeof Input>,
+export type InputProps = Omit<
+  ComponentProps<"input">,
   "aria-invalid" | "aria-describedby"
 > & {
   id: string;
@@ -14,7 +13,7 @@ export type GACInputProps = Omit<
   error?: string;
 };
 
-export const GACInput = ({
+export const Input = ({
   id,
   label,
   icon,
@@ -22,7 +21,7 @@ export const GACInput = ({
   error,
   className,
   ...inputProps
-}: GACInputProps) => {
+}: InputProps) => {
   const isInvalid = Boolean(error);
   const errorId = `${id}-error`;
 
@@ -43,7 +42,7 @@ export const GACInput = ({
             {icon}
           </span>
         ) : null}
-        <Input
+        <input
           {...inputProps}
           id={id}
           aria-invalid={isInvalid}

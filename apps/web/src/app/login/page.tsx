@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { AuthCardHeader } from "@/components/gac/authCardHeader";
-import { AuthShell } from "@/components/gac/authShell";
+import { AuthCardHeader } from "@/components/molecules/authCardHeader";
+import { AuthShell } from "@/components/templates/authShell";
 import { LoginForm } from "./loginForm";
 
 export const metadata: Metadata = {

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Inter } from "next/font/google";
-import { BrandHeader } from "./brandHeader";
-import { DecorativeBackground } from "./decorativeBackground";
+import { BrandHeader } from "@/components/molecules/brandHeader";
+import { DecorativeBackground } from "@/components/atoms/decorativeBackground";
 
 const inter = Inter({
   subsets: ["latin"],
