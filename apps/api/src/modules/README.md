@@ -14,6 +14,6 @@ O banco é compartilhado entre os módulos (schema único em `src/shared/infra/d
 Módulos atuais:
 
 - `auth` — cadastro de usuário (`application/commands/registerUser.ts`).
-- `ledger` — contas (`USER_WALLET`, `EXTERNAL_CASH`); por enquanto só abre a carteira do usuário no cadastro.
+- `ledger` — contas (`USER_WALLET`, `EXTERNAL_CASH`, `SYSTEM_EQUITY`), transações e lançamentos em partidas dobradas. O saldo é o `balance_after` do último lançamento da conta. O cadastro abre a `USER_WALLET` do usuário (saldo 0). O migrate semeia a carteira do sistema.
 
 Convenções: arquivos e pastas em lowerCamelCase, sem sufixo `use-case`. Ports são classes abstratas em `domain/ports` e servem de token de injeção do Nest; as implementações ficam em `infra`.

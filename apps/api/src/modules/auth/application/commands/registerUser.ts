@@ -20,8 +20,9 @@ export type RegisteredUser = {
 };
 
 /**
- * Creates the user and its USER_WALLET account (balance 0) in one
- * transaction: if the wallet can't be created, the user isn't either.
+ * Creates the user and its USER_WALLET account (no ledger entries, so
+ * the balance reads as 0) in one transaction: if the wallet can't be
+ * created, the user isn't either.
  */
 @Injectable()
 export class RegisterUser {

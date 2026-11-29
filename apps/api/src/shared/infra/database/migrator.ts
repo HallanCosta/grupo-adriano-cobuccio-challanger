@@ -1,14 +1,22 @@
 import path from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { seedSystemLedger } from '@/modules/ledger/infra/persistence/seedSystemLedger.js';
+import * as schema from './schema.js';
 
 /** `apps/api/drizzle`, resolved from the package cwd (`nest start`, Vitest, Docker). */
 export const migrationsFolder = path.resolve(process.cwd(), 'drizzle');
 
+/**
+ * Applies pending SQL migrations and then the idempotent system-wallet seed.
+ * Both the Compose `migrate` service and the e2e global setup go through here,
+ * so running it twice never mints a second opening balance.
+ */
 export const runMigrations = async (databaseUrl: string): Promise<void> => {
-  const db = drizzle(databaseUrl);
+  const db = drizzle({ connection: databaseUrl, schema });
   try {
     await migrate(db, { migrationsFolder });
+    await seedSystemLedger(db);
   } finally {
     await db.$client.end();
   }

@@ -18,7 +18,8 @@
     "noUnusedParameters": false,
     "types": ["vitest/globals", "node"],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@test/*": ["./test/*"]
     }
   }
 }

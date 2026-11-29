@@ -1,11 +1,9 @@
 import type { AccountType } from './accountType.js';
 
 export type Account = {
-  id: string;
-  /** `null` for system accounts such as EXTERNAL_CASH. */
+  publicId: string;
+  /** `null` for system accounts such as EXTERNAL_CASH and SYSTEM_EQUITY. */
   userId: string | null;
   type: AccountType;
-  /** Integer cents. */
-  balance: bigint;
   createdAt: Date;
 };

@@ -5,6 +5,11 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '@/appModule.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
+import {
+  PublicIdPrefix,
+  publicIdPattern,
+} from '@/modules/ledger/domain/publicId.js';
+import { resetDatabase } from '@test/support/resetDatabase.js';
 
 const validBody = {
   name: 'Maria Silva',
@@ -26,7 +31,7 @@ describe('POST /auth/register (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await db.query('TRUNCATE accounts, users CASCADE');
+    await resetDatabase(db);
   });
 
   afterEach(async () => {
@@ -68,11 +73,26 @@ describe('POST /auth/register (e2e)', () => {
     expect(users.rows[0].password_hash).not.toContain(validBody.password);
 
     const accounts = await db.query(
-      'SELECT user_id, type, balance FROM accounts',
+      'SELECT user_id, type, public_id FROM accounts WHERE type = $1',
+      ['USER_WALLET'],
     );
-    expect(accounts.rows).toEqual([
-      { user_id: res.body.id, type: 'USER_WALLET', balance: '0' },
-    ]);
+    expect(accounts.rows).toHaveLength(1);
+    expect(accounts.rows[0]).toMatchObject({
+      user_id: res.body.id,
+      type: 'USER_WALLET',
+    });
+    expect(accounts.rows[0].public_id).toMatch(
+      publicIdPattern(PublicIdPrefix.account),
+    );
+
+    const entries = await db.query(
+      `SELECT count(*)::int AS n
+       FROM ledger_entries e
+       JOIN accounts a ON a.id = e.account_id
+       WHERE a.public_id = $1`,
+      [accounts.rows[0].public_id],
+    );
+    expect(entries.rows[0].n).toBe(0);
   });
 
   it('never returns the password or its hash', async () => {

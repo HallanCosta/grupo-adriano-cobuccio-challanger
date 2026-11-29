@@ -1,22 +1,172 @@
 import { Injectable } from '@nestjs/common';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import type { TransactionContext } from '@/shared/application/ports/unitOfWork.js';
-import { toDatabaseTransaction } from '@/shared/infra/database/database.js';
-import { accounts } from '@/shared/infra/database/schema.js';
+import {
+  type Database,
+  type DatabaseTransaction,
+  toDatabaseTransaction,
+} from '@/shared/infra/database/database.js';
+import { isUniqueViolation } from '@/shared/infra/database/postgresErrors.js';
+import {
+  type AccountRow,
+  accounts,
+  ledgerEntries,
+} from '@/shared/infra/database/schema.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
+import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
+import {
+  PublicIdPrefix,
+  generatePublicId,
+} from '@/modules/ledger/domain/publicId.js';
+
+const toAccount = (row: AccountRow): Account => ({
+  publicId: row.publicId,
+  userId: row.userId,
+  type: row.type,
+  createdAt: row.createdAt,
+});
 
 @Injectable()
 export class DrizzleAccountRepository extends AccountRepository {
+  constructor(@InjectDrizzle() private readonly db: Database) {
+    super();
+  }
+
   async openUserWallet(
     userId: string,
     tx: TransactionContext,
   ): Promise<Account> {
-    const [account] = await toDatabaseTransaction(tx)
+    const rows = await toDatabaseTransaction(tx)
       .insert(accounts)
-      .values({ userId, type: AccountType.USER_WALLET })
+      .values({
+        publicId: generatePublicId(PublicIdPrefix.account),
+        userId,
+        type: AccountType.USER_WALLET,
+      })
       .returning();
+    const account = rows[0];
+    if (!account) {
+      throw new Error('Failed to insert USER_WALLET account');
+    }
+    return toAccount(account);
+  }
 
-    return account;
+  async openSystemAccount(
+    type: AccountType,
+    tx: TransactionContext,
+  ): Promise<Account> {
+    if (type === AccountType.USER_WALLET) {
+      throw new Error('USER_WALLET is not a system account');
+    }
+
+    const existing = await this.findByType(type, tx);
+    if (existing) {
+      return existing;
+    }
+
+    try {
+      const rows = await toDatabaseTransaction(tx)
+        .insert(accounts)
+        .values({
+          publicId: generatePublicId(PublicIdPrefix.account),
+          userId: null,
+          type,
+        })
+        .returning();
+      const account = rows[0];
+      if (!account) {
+        throw new Error('Failed to insert system account');
+      }
+      return toAccount(account);
+    } catch (error) {
+      if (isUniqueViolation(error, 'accounts_system_type_unique')) {
+        const raced = await this.findByType(type, tx);
+        if (raced) {
+          return raced;
+        }
+      }
+      throw error;
+    }
+  }
+
+  async findByPublicId(
+    publicId: string,
+    tx?: TransactionContext,
+  ): Promise<Account | null> {
+    const rows = await this.conn(tx)
+      .select()
+      .from(accounts)
+      .where(eq(accounts.publicId, publicId))
+      .limit(1);
+    const row = rows[0];
+    return row ? toAccount(row) : null;
+  }
+
+  async findByType(
+    type: AccountType,
+    tx?: TransactionContext,
+  ): Promise<Account | null> {
+    const rows = await this.conn(tx)
+      .select()
+      .from(accounts)
+      .where(eq(accounts.type, type))
+      .limit(1);
+    const row = rows[0];
+    return row ? toAccount(row) : null;
+  }
+
+  async getBalance(
+    accountPublicId: string,
+    tx?: TransactionContext,
+  ): Promise<bigint> {
+    const conn = this.conn(tx);
+    const accountRows = await conn
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.publicId, accountPublicId))
+      .limit(1);
+    const account = accountRows[0];
+    if (!account) {
+      throw new AccountNotFoundError();
+    }
+
+    const entryRows = await conn
+      .select({ balanceAfter: ledgerEntries.balanceAfter })
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.accountId, account.id))
+      .orderBy(desc(ledgerEntries.id))
+      .limit(1);
+    const entry = entryRows[0];
+    return entry?.balanceAfter ?? 0n;
+  }
+
+  async lockByPublicIds(
+    publicIds: string[],
+    tx: TransactionContext,
+  ): Promise<Account[]> {
+    const uniqueIds = [...new Set(publicIds)];
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+
+    const rows = await toDatabaseTransaction(tx)
+      .select()
+      .from(accounts)
+      .where(inArray(accounts.publicId, uniqueIds))
+      .orderBy(asc(accounts.id))
+      .for('update');
+
+    if (rows.length !== uniqueIds.length) {
+      throw new AccountNotFoundError();
+    }
+
+    return rows.map(toAccount);
+  }
+
+  private conn(tx?: TransactionContext): Database | DatabaseTransaction {
+    return tx ? toDatabaseTransaction(tx) : this.db;
   }
 }

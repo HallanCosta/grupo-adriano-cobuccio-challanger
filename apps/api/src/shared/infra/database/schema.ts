@@ -2,11 +2,14 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
+  index,
+  jsonb,
   pgEnum,
   pgTable,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -19,7 +22,10 @@ import {
 export const accountType = pgEnum('account_type', [
   'USER_WALLET',
   'EXTERNAL_CASH',
+  'SYSTEM_EQUITY',
 ]);
+
+export const transactionType = pgEnum('transaction_type', ['OPENING']);
 
 export const users = pgTable(
   'users',
@@ -46,23 +52,26 @@ export const users = pgTable(
 export const accounts = pgTable(
   'accounts',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: bigint('id', { mode: 'bigint' })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    publicId: text('public_id').notNull(),
     userId: uuid('user_id').references(() => users.id, {
       onDelete: 'restrict',
     }),
     type: accountType('type').notNull(),
-    // Integer cents. The ledger is the source of truth; this is a cache
-    // updated in the same transaction as the ledger entries.
-    balance: bigint('balance', { mode: 'bigint' })
-      .notNull()
-      .default(sql`0`),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
+    unique('accounts_public_id_unique').on(table.publicId),
     // One wallet per user. NULLs (system accounts) don't collide.
     unique('accounts_user_id_unique').on(table.userId),
+    // At most one system account of each type (EXTERNAL_CASH, SYSTEM_EQUITY).
+    uniqueIndex('accounts_system_type_unique')
+      .on(table.type)
+      .where(sql`user_id IS NULL`),
     check(
       'accounts_owner_matches_type',
       sql`(type = 'USER_WALLET' AND user_id IS NOT NULL) OR (type <> 'USER_WALLET' AND user_id IS NULL)`,
@@ -70,6 +79,57 @@ export const accounts = pgTable(
   ],
 );
 
+export const transactions = pgTable(
+  'transactions',
+  {
+    id: bigint('id', { mode: 'bigint' })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    publicId: text('public_id').notNull(),
+    type: transactionType('type').notNull(),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [unique('transactions_public_id_unique').on(table.publicId)],
+);
+
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: bigint('id', { mode: 'bigint' })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    publicId: text('public_id').notNull(),
+    transactionId: bigint('transaction_id', { mode: 'bigint' })
+      .notNull()
+      .references(() => transactions.id, { onDelete: 'restrict' }),
+    accountId: bigint('account_id', { mode: 'bigint' })
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'restrict' }),
+    // Signed integer cents: positive credits the account, negative debits it.
+    amount: bigint('amount', { mode: 'bigint' }).notNull(),
+    // Account balance immediately after this entry was applied.
+    balanceAfter: bigint('balance_after', { mode: 'bigint' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique('ledger_entries_public_id_unique').on(table.publicId),
+    // One entry per account per transaction (two accounts, two entries).
+    unique('ledger_entries_transaction_id_account_id_unique').on(
+      table.transactionId,
+      table.accountId,
+    ),
+    index('ledger_entries_account_id_id_idx').on(table.accountId, table.id),
+    check('ledger_entries_amount_not_zero', sql`amount <> 0`),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type AccountRow = typeof accounts.$inferSelect;
+export type TransactionRow = typeof transactions.$inferSelect;
+export type LedgerEntryRow = typeof ledgerEntries.$inferSelect;
