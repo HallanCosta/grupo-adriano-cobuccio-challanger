@@ -11,7 +11,7 @@ type Queryable = pg.Client | pg.Pool;
  */
 export const resetDatabase = async (connection: Queryable): Promise<void> => {
   await connection.query(
-    'TRUNCATE ledger_entries, transactions, accounts, users RESTART IDENTITY CASCADE',
+    'TRUNCATE idempotency_keys, ledger_entries, transactions, accounts, users RESTART IDENTITY CASCADE',
   );
   await seedSystemLedger(drizzle(connection, { schema }));
 };

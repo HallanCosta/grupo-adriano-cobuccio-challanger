@@ -40,7 +40,7 @@ describe('ledger (e2e)', () => {
     pool = new pg.Pool({ connectionString: requireDatabaseUrl() });
     db = drizzle(pool, { schema });
     accounts = new DrizzleAccountRepository(db);
-    ledger = new DrizzleLedgerRepository();
+    ledger = new DrizzleLedgerRepository(db);
     uow = new DrizzleUnitOfWork(db);
   });
 

@@ -25,6 +25,11 @@ export abstract class AccountRepository {
     tx?: TransactionContext,
   ): Promise<Account | null>;
 
+  abstract findByUserId(
+    userId: string,
+    tx?: TransactionContext,
+  ): Promise<Account | null>;
+
   /**
    * Latest `balance_after` of the account, or 0 when it has no entries.
    * Throws if the account does not exist.

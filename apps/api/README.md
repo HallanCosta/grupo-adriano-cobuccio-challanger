@@ -15,3 +15,9 @@ A carteira é a tabela `accounts` (sem coluna de saldo). O saldo atual de uma co
 As tabelas `accounts`, `transactions` e `ledger_entries` têm um `id` interno (`bigint` identity, usado em FKs e na ordem dos lançamentos) e um `public_id` único (`acc_`, `txn_` ou `le_` + UUID v7). Só o `public_id` aparece na API. O `users.id` continua sendo um UUID.
 
 No migrate, o sistema abre `EXTERNAL_CASH` com R$ 3.000.000 (300000000 centavos) em uma transação de abertura contra `SYSTEM_EQUITY`. O seed é idempotente.
+
+No cadastro, o usuário recebe uma `USER_WALLET` com saldo 0. O depósito autenticado (`POST /accounts/me/deposits`) transfere centavos de `EXTERNAL_CASH` para essa conta, em partidas dobradas. Se o valor ultrapassar o saldo de `EXTERNAL_CASH`, a API responde 422 e não lança nada. A forma de depósito (`Pix`, `Boleto` ou `Cartão de débito`) entra só como metadado; não há gateway de pagamento.
+
+O cliente deve enviar o header `Idempotency-Key`. Uma retentativa com a mesma chave e o mesmo payload devolve o resultado original, sem um segundo lançamento. A mesma chave com outro payload responde 409.
+
+`GET /accounts/me` devolve o saldo atual (o último `balance_after`) e as 6 movimentações mais recentes da conta do usuário autenticado.

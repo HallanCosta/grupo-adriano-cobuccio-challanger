@@ -8,6 +8,7 @@ import { AppService } from './appService.js';
 import { HealthModule } from './health/healthModule.js';
 import { MetricsModule } from './metrics/metricsModule.js';
 import { AuthModule } from './modules/auth/authModule.js';
+import { LedgerModule } from './modules/ledger/ledgerModule.js';
 import { DatabaseModule } from './shared/infra/database/databaseModule.js';
 import { DomainExceptionFilter } from './shared/infra/http/domainExceptionFilter.js';
 import { createValidationPipe } from './shared/infra/http/validationPipe.js';
@@ -60,6 +61,7 @@ const CORRELATION_HEADER = 'x-correlation-id';
     HealthModule,
     MetricsModule,
     AuthModule,
+    LedgerModule,
   ],
   controllers: [AppController],
   providers: [
