@@ -6,7 +6,7 @@ import * as schema from '@/shared/infra/database/schema.js';
 type Queryable = pg.Client | pg.Pool;
 
 /**
- * Wipes users and ledger data, then re-seeds the system wallet.
+ * Wipes users and ledger data, then re-seeds the system account.
  * TRUNCATE bypasses the immutability triggers on `ledger_entries`.
  */
 export const resetDatabase = async (connection: Queryable): Promise<void> => {

@@ -8,7 +8,7 @@ import * as schema from './schema.js';
 export const migrationsFolder = path.resolve(process.cwd(), 'drizzle');
 
 /**
- * Applies pending SQL migrations and then the idempotent system-wallet seed.
+ * Applies pending SQL migrations and then the idempotent system-account seed.
  * Both the Compose `migrate` service and the e2e global setup go through here,
  * so running it twice never mints a second opening balance.
  */

@@ -7,7 +7,7 @@ import {
 import { accounts, ledgerEntries } from '@/shared/infra/database/schema.js';
 import {
   AccountType,
-  SYSTEM_WALLET_OPENING_CENTS,
+  SYSTEM_ACCOUNT_OPENING_CENTS,
 } from '@/modules/ledger/domain/accountType.js';
 import { TransactionType } from '@/modules/ledger/domain/transactionType.js';
 import { DrizzleAccountRepository } from './drizzleAccountRepository.js';
@@ -53,11 +53,11 @@ export const seedSystemLedger = async (db: Database): Promise<void> => {
         postings: [
           {
             accountPublicId: cash.publicId,
-            amount: SYSTEM_WALLET_OPENING_CENTS,
+            amount: SYSTEM_ACCOUNT_OPENING_CENTS,
           },
           {
             accountPublicId: equity.publicId,
-            amount: -SYSTEM_WALLET_OPENING_CENTS,
+            amount: -SYSTEM_ACCOUNT_OPENING_CENTS,
           },
         ],
       },

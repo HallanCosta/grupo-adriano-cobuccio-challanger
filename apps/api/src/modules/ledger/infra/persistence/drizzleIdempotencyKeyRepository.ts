@@ -32,6 +32,7 @@ export class DrizzleIdempotencyKeyRepository extends IdempotencyKeyRepository {
         target: [idempotencyKeys.userId, idempotencyKeys.key],
       })
       .returning({ id: idempotencyKeys.id });
+
     const acquired = inserted[0];
     if (acquired) {
       return { outcome: 'acquired', id: acquired.id };
@@ -53,13 +54,16 @@ export class DrizzleIdempotencyKeyRepository extends IdempotencyKeyRepository {
       )
       .for('update')
       .limit(1);
+
     const existing = existingRows[0];
     if (!existing) {
       throw new Error('Idempotency key disappeared after a conflict');
     }
+
     if (existing.requestHash !== input.requestHash) {
       throw new IdempotencyKeyConflictError();
     }
+
     if (!existing.transactionId) {
       throw new Error('Idempotency key was reserved without a transaction');
     }
@@ -101,6 +105,7 @@ export class DrizzleIdempotencyKeyRepository extends IdempotencyKeyRepository {
       .set({ transactionId: transaction.id })
       .where(eq(idempotencyKeys.id, id))
       .returning({ id: idempotencyKeys.id });
+
     if (!updated[0]) {
       throw new Error('Failed to attach transaction to idempotency key');
     }

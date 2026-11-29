@@ -58,7 +58,7 @@ class FakeUserRepository extends UserRepository {
 class FakeAccountRepository extends AccountRepository {
   failNext = false;
 
-  async openUserWallet(
+  async openUserAccount(
     userId: string,
     tx: TransactionContext,
   ): Promise<Account> {
@@ -68,7 +68,7 @@ class FakeAccountRepository extends AccountRepository {
     const account: Account = {
       publicId: `acc_${randomUUIDv7()}`,
       userId,
-      type: AccountType.USER_WALLET,
+      type: AccountType.USER,
       createdAt: new Date(),
     };
     (tx as FakeTx).accounts.push(account);
@@ -132,14 +132,14 @@ describe('RegisterUser', () => {
     );
   });
 
-  it('creates the user and its USER_WALLET account with an acc_ public id', async () => {
+  it('creates the user and its USER account with an acc_ public id', async () => {
     const result = await registerUser.execute(validInput);
 
     expect(db.users).toHaveLength(1);
     expect(db.accounts).toEqual([
       expect.objectContaining({
         userId: result.id,
-        type: AccountType.USER_WALLET,
+        type: AccountType.USER,
       }),
     ]);
     expect(db.accounts[0].publicId).toMatch(/^acc_/);
@@ -186,7 +186,7 @@ describe('RegisterUser', () => {
     expect(db.accounts).toHaveLength(1);
   });
 
-  it('does not persist the user when the wallet cannot be created', async () => {
+  it('does not persist the user when the account cannot be created', async () => {
     accounts.failNext = true;
 
     await expect(registerUser.execute(validInput)).rejects.toThrow(

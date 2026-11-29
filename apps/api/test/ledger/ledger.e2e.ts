@@ -7,7 +7,7 @@ import { users } from '@/shared/infra/database/schema.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
 import {
   AccountType,
-  SYSTEM_WALLET_OPENING_CENTS,
+  SYSTEM_ACCOUNT_OPENING_CENTS,
 } from '@/modules/ledger/domain/accountType.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { UnbalancedTransactionError } from '@/modules/ledger/domain/errors/unbalancedTransactionError.js';
@@ -61,7 +61,7 @@ describe('ledger (e2e)', () => {
     return { cash, equity };
   };
 
-  const openWallet = async (email: string): Promise<Account> => {
+  const openAccount = async (email: string): Promise<Account> => {
     const inserted = await db
       .insert(users)
       .values({
@@ -74,17 +74,17 @@ describe('ledger (e2e)', () => {
     if (!user) {
       throw new Error('Failed to insert user');
     }
-    return uow.run((tx) => accounts.openUserWallet(user.id, tx));
+    return uow.run((tx) => accounts.openUserAccount(user.id, tx));
   };
 
-  const postFromCash = (cash: Account, wallet: Account, cents: bigint) =>
+  const postFromCash = (cash: Account, account: Account, cents: bigint) =>
     uow.run((tx) =>
       ledger.post(
         {
           type: TransactionType.OPENING,
           postings: [
             { accountPublicId: cash.publicId, amount: -cents },
-            { accountPublicId: wallet.publicId, amount: cents },
+            { accountPublicId: account.publicId, amount: cents },
           ],
         },
         tx,
@@ -100,10 +100,10 @@ describe('ledger (e2e)', () => {
     expect(equity.publicId).toMatch(publicIdPattern(PublicIdPrefix.account));
 
     expect(await accounts.getBalance(cash.publicId)).toBe(
-      SYSTEM_WALLET_OPENING_CENTS,
+      SYSTEM_ACCOUNT_OPENING_CENTS,
     );
     expect(await accounts.getBalance(equity.publicId)).toBe(
-      -SYSTEM_WALLET_OPENING_CENTS,
+      -SYSTEM_ACCOUNT_OPENING_CENTS,
     );
 
     const { rows: transactionRows } = await pool.query(
@@ -148,11 +148,11 @@ describe('ledger (e2e)', () => {
     const cashEntry = entryRows.find((row) => row.type === 'EXTERNAL_CASH');
     const equityEntry = entryRows.find((row) => row.type === 'SYSTEM_EQUITY');
 
-    expect(BigInt(cashEntry.amount)).toBe(SYSTEM_WALLET_OPENING_CENTS);
-    expect(BigInt(cashEntry.balance_after)).toBe(SYSTEM_WALLET_OPENING_CENTS);
-    expect(BigInt(equityEntry.amount)).toBe(-SYSTEM_WALLET_OPENING_CENTS);
+    expect(BigInt(cashEntry.amount)).toBe(SYSTEM_ACCOUNT_OPENING_CENTS);
+    expect(BigInt(cashEntry.balance_after)).toBe(SYSTEM_ACCOUNT_OPENING_CENTS);
+    expect(BigInt(equityEntry.amount)).toBe(-SYSTEM_ACCOUNT_OPENING_CENTS);
     expect(BigInt(equityEntry.balance_after)).toBe(
-      -SYSTEM_WALLET_OPENING_CENTS,
+      -SYSTEM_ACCOUNT_OPENING_CENTS,
     );
   });
 
@@ -174,10 +174,10 @@ describe('ledger (e2e)', () => {
 
     const { cash, equity } = await systemAccounts();
     expect(await accounts.getBalance(cash.publicId)).toBe(
-      SYSTEM_WALLET_OPENING_CENTS,
+      SYSTEM_ACCOUNT_OPENING_CENTS,
     );
     expect(await accounts.getBalance(equity.publicId)).toBe(
-      -SYSTEM_WALLET_OPENING_CENTS,
+      -SYSTEM_ACCOUNT_OPENING_CENTS,
     );
     const { rows } = await pool.query(
       'SELECT count(*)::int AS total FROM accounts WHERE type IN ($1, $2)',
@@ -186,18 +186,18 @@ describe('ledger (e2e)', () => {
     expect(rows[0].total).toBe(2);
   });
 
-  it('reads a new USER_WALLET balance as 0 and stores an acc_ public_id', async () => {
-    const wallet = await openWallet('wallet@example.com');
+  it('reads a new USER balance as 0 and stores an acc_ public_id', async () => {
+    const account = await openAccount('account@example.com');
 
-    expect(wallet.publicId).toMatch(publicIdPattern(PublicIdPrefix.account));
-    expect(await accounts.getBalance(wallet.publicId)).toBe(0n);
+    expect(account.publicId).toMatch(publicIdPattern(PublicIdPrefix.account));
+    expect(await accounts.getBalance(account.publicId)).toBe(0n);
 
     const { rows } = await pool.query(
       `SELECT count(*)::int AS total
        FROM ledger_entries ledger
        JOIN accounts account ON account.id = ledger.account_id
        WHERE account.public_id = $1`,
-      [wallet.publicId],
+      [account.publicId],
     );
 
     expect(rows[0].total).toBe(0);
@@ -213,10 +213,10 @@ describe('ledger (e2e)', () => {
 
   it('computes balance_after correctly across consecutive postings', async () => {
     const { cash } = await systemAccounts();
-    const wallet = await openWallet('consecutive@example.com');
+    const account = await openAccount('consecutive@example.com');
 
-    const first = await postFromCash(cash, wallet, 10n);
-    const second = await postFromCash(cash, wallet, 20n);
+    const first = await postFromCash(cash, account, 10n);
+    const second = await postFromCash(cash, account, 20n);
 
     const cashEntry = (transaction: typeof first, amount: bigint) => {
       const entry = transaction.entries.find(
@@ -227,44 +227,44 @@ describe('ledger (e2e)', () => {
     };
 
     expect(cashEntry(first, -10n).balanceAfter).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 10n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 10n,
     );
     expect(cashEntry(second, -20n).balanceAfter).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 30n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 30n,
     );
 
-    const walletFirst = first.entries.find(
-      (item) => item.accountPublicId === wallet.publicId,
+    const accountFirst = first.entries.find(
+      (item) => item.accountPublicId === account.publicId,
     );
 
-    const walletSecond = second.entries.find(
-      (item) => item.accountPublicId === wallet.publicId,
+    const accountSecond = second.entries.find(
+      (item) => item.accountPublicId === account.publicId,
     );
 
-    expect(walletFirst?.balanceAfter).toBe(10n);
-    expect(walletSecond?.balanceAfter).toBe(30n);
+    expect(accountFirst?.balanceAfter).toBe(10n);
+    expect(accountSecond?.balanceAfter).toBe(30n);
     expect(await accounts.getBalance(cash.publicId)).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 30n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 30n,
     );
-    expect(await accounts.getBalance(wallet.publicId)).toBe(30n);
+    expect(await accounts.getBalance(account.publicId)).toBe(30n);
   });
 
   it('does not compute a wrong balance_after when two postings hit the same account at once', async () => {
     const { cash } = await systemAccounts();
 
-    const walletA = await openWallet('concurrent-a@example.com');
-    const walletB = await openWallet('concurrent-b@example.com');
+    const accountA = await openAccount('concurrent-a@example.com');
+    const accountB = await openAccount('concurrent-b@example.com');
 
     await Promise.all([
-      postFromCash(cash, walletA, 100n),
-      postFromCash(cash, walletB, 200n),
+      postFromCash(cash, accountA, 100n),
+      postFromCash(cash, accountB, 200n),
     ]);
 
     expect(await accounts.getBalance(cash.publicId)).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 300n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 300n,
     );
-    expect(await accounts.getBalance(walletA.publicId)).toBe(100n);
-    expect(await accounts.getBalance(walletB.publicId)).toBe(200n);
+    expect(await accounts.getBalance(accountA.publicId)).toBe(100n);
+    expect(await accounts.getBalance(accountB.publicId)).toBe(200n);
 
     const { rows } = await pool.query(
       `SELECT ledger.amount, ledger.balance_after
@@ -281,15 +281,15 @@ describe('ledger (e2e)', () => {
       running += BigInt(row.amount);
       expect(BigInt(row.balance_after)).toBe(running);
     }
-    expect(running).toBe(SYSTEM_WALLET_OPENING_CENTS - 300n);
+    expect(running).toBe(SYSTEM_ACCOUNT_OPENING_CENTS - 300n);
   });
 
   it('reconciles the last balance_after with the sum of amounts for every account', async () => {
     const { cash } = await systemAccounts();
-    const wallet = await openWallet('reconcile@example.com');
+    const account = await openAccount('reconcile@example.com');
 
-    await postFromCash(cash, wallet, 50n);
-    await postFromCash(cash, wallet, 25n);
+    await postFromCash(cash, account, 50n);
+    await postFromCash(cash, account, 25n);
 
     const { rows } = await pool.query(
       `SELECT account.public_id,

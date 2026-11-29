@@ -35,7 +35,7 @@ export class DrizzleAccountRepository extends AccountRepository {
     super();
   }
 
-  async openUserWallet(
+  async openUserAccount(
     userId: string,
     tx: TransactionContext,
   ): Promise<Account> {
@@ -44,12 +44,12 @@ export class DrizzleAccountRepository extends AccountRepository {
       .values({
         publicId: generatePublicId(PublicIdPrefix.account),
         userId,
-        type: AccountType.USER_WALLET,
+        type: AccountType.USER,
       })
       .returning();
     const account = rows[0];
     if (!account) {
-      throw new Error('Failed to insert USER_WALLET account');
+      throw new Error('Failed to insert USER account');
     }
     return toAccount(account);
   }
@@ -58,8 +58,8 @@ export class DrizzleAccountRepository extends AccountRepository {
     type: AccountType,
     tx: TransactionContext,
   ): Promise<Account> {
-    if (type === AccountType.USER_WALLET) {
-      throw new Error('USER_WALLET is not a system account');
+    if (type === AccountType.USER) {
+      throw new Error('USER is not a system account');
     }
 
     const existing = await this.findByType(type, tx);

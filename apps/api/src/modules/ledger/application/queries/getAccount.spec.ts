@@ -16,7 +16,7 @@ class FakeAccountRepository extends AccountRepository {
   account: Account | null = null;
   balances = new Map<string, bigint>();
 
-  async openUserWallet(): Promise<Account> {
+  async openUserAccount(): Promise<Account> {
     throw new Error('not implemented');
   }
 
@@ -69,7 +69,7 @@ describe('GetAccount', () => {
   const account: Account = {
     publicId: `acc_${randomUUIDv7()}`,
     userId,
-    type: AccountType.USER_WALLET,
+    type: AccountType.USER,
     createdAt: new Date(),
   };
   let accounts: FakeAccountRepository;

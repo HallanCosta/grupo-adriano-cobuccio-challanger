@@ -53,7 +53,7 @@ test.describe("login page", () => {
     await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
   });
 
-  test("signs in and lands on the protected wallet page", async ({ page }) => {
+  test("signs in and lands on the protected account page", async ({ page }) => {
     await fillLoginForm(page, { email, password: PASSWORD });
     await submitLogin(page);
 
@@ -175,7 +175,7 @@ test.describe("login page", () => {
   });
 });
 
-test.describe("protected wallet page", () => {
+test.describe("protected account page", () => {
   test("sends visitors without a session to the login page", async ({
     page,
   }) => {

@@ -6,7 +6,7 @@ import {
 import type { Account } from '@/modules/ledger/domain/account.js';
 import {
   AccountType,
-  SYSTEM_WALLET_OPENING_CENTS,
+  SYSTEM_ACCOUNT_OPENING_CENTS,
 } from '@/modules/ledger/domain/accountType.js';
 import { DepositMethod } from '@/modules/ledger/domain/depositMethod.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
@@ -78,7 +78,7 @@ class FakeAccountRepository extends AccountRepository {
     return tx ? (tx as FakeTx).db : this.initial;
   }
 
-  async openUserWallet(): Promise<Account> {
+  async openUserAccount(): Promise<Account> {
     throw new Error('not implemented');
   }
 
@@ -297,11 +297,11 @@ describe('DepositFunds', () => {
     account = {
       publicId: `acc_${randomUUIDv7()}`,
       userId,
-      type: AccountType.USER_WALLET,
+      type: AccountType.USER,
       createdAt: new Date(),
     };
     db.accounts.push(cash, account);
-    db.balances.set(cash.publicId, SYSTEM_WALLET_OPENING_CENTS);
+    db.balances.set(cash.publicId, SYSTEM_ACCOUNT_OPENING_CENTS);
     db.balances.set(account.publicId, 0n);
     depositFunds = new DepositFunds(
       new FakeUnitOfWork(db),
@@ -326,7 +326,7 @@ describe('DepositFunds', () => {
         expect.objectContaining({
           accountPublicId: cash.publicId,
           amount: -10_000n,
-          balanceAfter: SYSTEM_WALLET_OPENING_CENTS - 10_000n,
+          balanceAfter: SYSTEM_ACCOUNT_OPENING_CENTS - 10_000n,
         }),
         expect.objectContaining({
           accountPublicId: account.publicId,
@@ -336,7 +336,7 @@ describe('DepositFunds', () => {
       ]),
     );
     expect(db.balances.get(cash.publicId)).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 10_000n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 10_000n,
     );
     expect(db.balances.get(account.publicId)).toBe(10_000n);
     expect(db.transactions).toHaveLength(1);
@@ -363,7 +363,7 @@ describe('DepositFunds', () => {
     expect(third.accountBalanceAfter).toBe(85n);
     expect(db.balances.get(account.publicId)).toBe(85n);
     expect(db.balances.get(cash.publicId)).toBe(
-      SYSTEM_WALLET_OPENING_CENTS - 85n,
+      SYSTEM_ACCOUNT_OPENING_CENTS - 85n,
     );
     expect(db.transactions).toHaveLength(3);
   });
@@ -372,12 +372,12 @@ describe('DepositFunds', () => {
     await expect(
       depositFunds.execute({
         ...input,
-        amount: SYSTEM_WALLET_OPENING_CENTS + 1n,
+        amount: SYSTEM_ACCOUNT_OPENING_CENTS + 1n,
       }),
     ).rejects.toBeInstanceOf(InsufficientSystemFundsError);
 
     expect(db.transactions).toHaveLength(0);
-    expect(db.balances.get(cash.publicId)).toBe(SYSTEM_WALLET_OPENING_CENTS);
+    expect(db.balances.get(cash.publicId)).toBe(SYSTEM_ACCOUNT_OPENING_CENTS);
     expect(db.balances.get(account.publicId)).toBe(0n);
     expect(db.keys).toHaveLength(0);
   });
@@ -406,7 +406,7 @@ describe('DepositFunds', () => {
 
   it('fails when the user has no account', async () => {
     db.accounts = db.accounts.filter(
-      (account) => account.type !== AccountType.USER_WALLET,
+      (account) => account.type !== AccountType.USER,
     );
 
     await expect(depositFunds.execute(input)).rejects.toBeInstanceOf(
