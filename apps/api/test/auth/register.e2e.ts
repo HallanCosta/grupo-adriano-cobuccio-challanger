@@ -86,13 +86,13 @@ describe('POST /auth/register (e2e)', () => {
     );
 
     const entries = await db.query(
-      `SELECT count(*)::int AS n
-       FROM ledger_entries e
-       JOIN accounts a ON a.id = e.account_id
-       WHERE a.public_id = $1`,
+      `SELECT count(*)::int AS total
+       FROM ledger_entries ledger
+       JOIN accounts account ON account.id = ledger.account_id
+       WHERE account.public_id = $1`,
       [accounts.rows[0].public_id],
     );
-    expect(entries.rows[0].n).toBe(0);
+    expect(entries.rows[0].total).toBe(0);
   });
 
   it('never returns the password or its hash', async () => {
@@ -127,11 +127,11 @@ describe('POST /auth/register (e2e)', () => {
     const responses = await Promise.all(
       Array.from({ length: 5 }, () => register(validBody)),
     );
-    const statuses = responses.map((res) => res.status).sort((a, b) => a - b);
+    const statuses = responses.map((response) => response.status).sort((left, right) => left - right);
 
     expect(statuses).toEqual([201, 409, 409, 409, 409]);
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
-    expect(rows[0].n).toBe(1);
+    const { rows } = await db.query('SELECT count(*)::int AS total FROM users');
+    expect(rows[0].total).toBe(1);
   });
 
   it('returns 400 with field errors for invalid input', async () => {
@@ -144,12 +144,12 @@ describe('POST /auth/register (e2e)', () => {
     }).expect(400);
 
     expect(res.body.code).toBe('VALIDATION_FAILED');
-    const fields = res.body.errors.map((e: { field: string }) => e.field);
+    const fields = res.body.errors.map((error: { field: string }) => error.field);
     expect(fields).toEqual(
       expect.arrayContaining(['name', 'email', 'password']),
     );
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
-    expect(rows[0].n).toBe(0);
+    const { rows } = await db.query('SELECT count(*)::int AS total FROM users');
+    expect(rows[0].total).toBe(0);
   });
 
   it('returns 400 when fields are missing', async () => {
@@ -169,7 +169,7 @@ describe('POST /auth/register (e2e)', () => {
 
     await register(validBody).expect(500);
 
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
-    expect(rows[0].n).toBe(0);
+    const { rows } = await db.query('SELECT count(*)::int AS total FROM users');
+    expect(rows[0].total).toBe(0);
   });
 });

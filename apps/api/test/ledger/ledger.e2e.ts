@@ -106,28 +106,31 @@ describe('ledger (e2e)', () => {
       -SYSTEM_WALLET_OPENING_CENTS,
     );
 
-    const { rows: txnRows } = await pool.query(
-      `SELECT t.public_id, t.type, t.metadata
-       FROM transactions t`,
+    const { rows: transactionRows } = await pool.query(
+      `SELECT txn.public_id, txn.type, txn.metadata
+       FROM transactions txn`,
     );
-    expect(txnRows).toHaveLength(1);
-    expect(txnRows[0].type).toBe('OPENING');
-    expect(txnRows[0].public_id).toMatch(
+
+    expect(transactionRows).toHaveLength(1);
+    expect(transactionRows[0].type).toBe('OPENING');
+    expect(transactionRows[0].public_id).toMatch(
       publicIdPattern(PublicIdPrefix.transaction),
     );
-    expect(txnRows[0].metadata).toEqual({ source: 'system_seed' });
+    expect(transactionRows[0].metadata).toEqual({ source: 'system_seed' });
 
     const { rows: entryRows } = await pool.query(
-      `SELECT e.public_id, e.amount, e.balance_after, a.type, a.public_id AS account_public_id
-       FROM ledger_entries e
-       JOIN accounts a ON a.id = e.account_id
-       JOIN transactions t ON t.id = e.transaction_id
-       WHERE t.public_id = $1
-       ORDER BY a.type`,
-      [txnRows[0].public_id],
+      `SELECT ledger.public_id, ledger.amount, ledger.balance_after, account.type, account.public_id AS account_public_id
+       FROM ledger_entries ledger
+       JOIN accounts account ON account.id = ledger.account_id
+       JOIN transactions txn ON txn.id = ledger.transaction_id
+       WHERE txn.public_id = $1
+       ORDER BY account.type`,
+      [transactionRows[0].public_id],
     );
     expect(entryRows).toHaveLength(2);
+
     const byId = (left: string, right: string) => left.localeCompare(right);
+
     expect(entryRows.map((row) => row.account_public_id).sort(byId)).toEqual(
       [cash.publicId, equity.publicId].sort(byId),
     );
@@ -138,11 +141,13 @@ describe('ledger (e2e)', () => {
     ).toBe(true);
 
     const amounts = entryRows.map((row) => BigInt(row.amount));
+
     expect(amounts.reduce((sum, amount) => sum + amount, 0n)).toBe(0n);
     expect(new Set(entryRows.map((row) => row.account_public_id)).size).toBe(2);
 
     const cashEntry = entryRows.find((row) => row.type === 'EXTERNAL_CASH');
     const equityEntry = entryRows.find((row) => row.type === 'SYSTEM_EQUITY');
+
     expect(BigInt(cashEntry.amount)).toBe(SYSTEM_WALLET_OPENING_CENTS);
     expect(BigInt(cashEntry.balance_after)).toBe(SYSTEM_WALLET_OPENING_CENTS);
     expect(BigInt(equityEntry.amount)).toBe(-SYSTEM_WALLET_OPENING_CENTS);
@@ -154,15 +159,17 @@ describe('ledger (e2e)', () => {
   it('does not mint a second opening when seed or migrate runs again', async () => {
     const count = async () => {
       const { rows } = await pool.query(
-        'SELECT count(*)::int AS n FROM transactions',
+        'SELECT count(*)::int AS total FROM transactions',
       );
-      return rows[0].n;
+      return rows[0].total;
     };
 
     expect(await count()).toBe(1);
+
     await seedSystemLedger(db);
     await seedSystemLedger(db);
     await runMigrations(requireDatabaseUrl());
+
     expect(await count()).toBe(1);
 
     const { cash, equity } = await systemAccounts();
@@ -173,31 +180,34 @@ describe('ledger (e2e)', () => {
       -SYSTEM_WALLET_OPENING_CENTS,
     );
     const { rows } = await pool.query(
-      'SELECT count(*)::int AS n FROM accounts WHERE type IN ($1, $2)',
+      'SELECT count(*)::int AS total FROM accounts WHERE type IN ($1, $2)',
       ['EXTERNAL_CASH', 'SYSTEM_EQUITY'],
     );
-    expect(rows[0].n).toBe(2);
+    expect(rows[0].total).toBe(2);
   });
 
   it('reads a new USER_WALLET balance as 0 and stores an acc_ public_id', async () => {
     const wallet = await openWallet('wallet@example.com');
+
     expect(wallet.publicId).toMatch(publicIdPattern(PublicIdPrefix.account));
     expect(await accounts.getBalance(wallet.publicId)).toBe(0n);
 
     const { rows } = await pool.query(
-      `SELECT count(*)::int AS n
-       FROM ledger_entries e
-       JOIN accounts a ON a.id = e.account_id
-       WHERE a.public_id = $1`,
+      `SELECT count(*)::int AS total
+       FROM ledger_entries ledger
+       JOIN accounts account ON account.id = ledger.account_id
+       WHERE account.public_id = $1`,
       [wallet.publicId],
     );
-    expect(rows[0].n).toBe(0);
+
+    expect(rows[0].total).toBe(0);
 
     const columns = await pool.query(
       `SELECT column_name
        FROM information_schema.columns
        WHERE table_name = 'accounts' AND column_name = 'balance'`,
     );
+
     expect(columns.rows).toEqual([]);
   });
 
@@ -208,8 +218,8 @@ describe('ledger (e2e)', () => {
     const first = await postFromCash(cash, wallet, 10n);
     const second = await postFromCash(cash, wallet, 20n);
 
-    const cashEntry = (txn: typeof first, amount: bigint) => {
-      const entry = txn.entries.find(
+    const cashEntry = (transaction: typeof first, amount: bigint) => {
+      const entry = transaction.entries.find(
         (item) => item.accountPublicId === cash.publicId,
       );
       expect(entry?.amount).toBe(amount);
@@ -226,9 +236,11 @@ describe('ledger (e2e)', () => {
     const walletFirst = first.entries.find(
       (item) => item.accountPublicId === wallet.publicId,
     );
+
     const walletSecond = second.entries.find(
       (item) => item.accountPublicId === wallet.publicId,
     );
+
     expect(walletFirst?.balanceAfter).toBe(10n);
     expect(walletSecond?.balanceAfter).toBe(30n);
     expect(await accounts.getBalance(cash.publicId)).toBe(
@@ -239,6 +251,7 @@ describe('ledger (e2e)', () => {
 
   it('does not compute a wrong balance_after when two postings hit the same account at once', async () => {
     const { cash } = await systemAccounts();
+
     const walletA = await openWallet('concurrent-a@example.com');
     const walletB = await openWallet('concurrent-b@example.com');
 
@@ -254,11 +267,11 @@ describe('ledger (e2e)', () => {
     expect(await accounts.getBalance(walletB.publicId)).toBe(200n);
 
     const { rows } = await pool.query(
-      `SELECT e.amount, e.balance_after
-       FROM ledger_entries e
-       JOIN accounts a ON a.id = e.account_id
-       WHERE a.public_id = $1
-       ORDER BY e.id`,
+      `SELECT ledger.amount, ledger.balance_after
+       FROM ledger_entries ledger
+       JOIN accounts account ON account.id = ledger.account_id
+       WHERE account.public_id = $1
+       ORDER BY ledger.id`,
       [cash.publicId],
     );
     expect(rows).toHaveLength(3);
@@ -274,24 +287,25 @@ describe('ledger (e2e)', () => {
   it('reconciles the last balance_after with the sum of amounts for every account', async () => {
     const { cash } = await systemAccounts();
     const wallet = await openWallet('reconcile@example.com');
+
     await postFromCash(cash, wallet, 50n);
     await postFromCash(cash, wallet, 25n);
 
     const { rows } = await pool.query(
-      `SELECT a.public_id,
+      `SELECT account.public_id,
               (
-                SELECT e.balance_after
-                FROM ledger_entries e
-                WHERE e.account_id = a.id
-                ORDER BY e.id DESC
+                SELECT ledger.balance_after
+                FROM ledger_entries ledger
+                WHERE ledger.account_id = account.id
+                ORDER BY ledger.id DESC
                 LIMIT 1
               ) AS last_balance,
               (
-                SELECT coalesce(sum(e.amount), 0)
-                FROM ledger_entries e
-                WHERE e.account_id = a.id
+                SELECT coalesce(sum(ledger.amount), 0)
+                FROM ledger_entries ledger
+                WHERE ledger.account_id = account.id
               ) AS sum_amount
-       FROM accounts a`,
+       FROM accounts account`,
     );
 
     expect(rows.length).toBeGreaterThan(0);
@@ -309,6 +323,7 @@ describe('ledger (e2e)', () => {
     await expect(
       pool.query('UPDATE ledger_entries SET amount = 1'),
     ).rejects.toThrow(/ledger_entries are immutable/);
+
     await expect(pool.query('DELETE FROM ledger_entries')).rejects.toThrow(
       /ledger_entries are immutable/,
     );
