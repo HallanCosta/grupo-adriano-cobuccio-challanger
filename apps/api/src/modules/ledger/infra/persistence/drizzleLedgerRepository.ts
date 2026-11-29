@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { InjectDrizzle } from '@nestjs/drizzle';
 import { asc, desc, eq, inArray } from 'drizzle-orm';
 import type { TransactionContext } from '@/shared/application/ports/unitOfWork.js';
-import { toDatabaseTransaction } from '@/shared/infra/database/database.js';
+import {
+  type Database,
+  type DatabaseTransaction,
+  toDatabaseTransaction,
+} from '@/shared/infra/database/database.js';
 import {
   accounts,
   ledgerEntries,
@@ -11,6 +16,7 @@ import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotF
 import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
 import {
   LedgerRepository,
+  type AccountMovement,
   type PostTransactionInput,
 } from '@/modules/ledger/domain/ports/ledgerRepository.js';
 import { requireBalancedPostings } from '@/modules/ledger/domain/posting.js';
@@ -22,6 +28,10 @@ import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 
 @Injectable()
 export class DrizzleLedgerRepository extends LedgerRepository {
+  constructor(@InjectDrizzle() private readonly db: Database) {
+    super();
+  }
+
   async post(
     input: PostTransactionInput,
     tx: TransactionContext,
@@ -114,5 +124,83 @@ export class DrizzleLedgerRepository extends LedgerRepository {
       entries,
       createdAt: transaction.createdAt,
     };
+  }
+
+  async findByPublicId(
+    publicId: string,
+    tx?: TransactionContext,
+  ): Promise<Transaction | null> {
+    const conn = this.conn(tx);
+    const transactionRows = await conn
+      .select()
+      .from(transactions)
+      .where(eq(transactions.publicId, publicId))
+      .limit(1);
+    const transaction = transactionRows[0];
+    if (!transaction) {
+      return null;
+    }
+
+    const entryRows = await conn
+      .select({
+        publicId: ledgerEntries.publicId,
+        amount: ledgerEntries.amount,
+        balanceAfter: ledgerEntries.balanceAfter,
+        createdAt: ledgerEntries.createdAt,
+        accountPublicId: accounts.publicId,
+      })
+      .from(ledgerEntries)
+      .innerJoin(accounts, eq(accounts.id, ledgerEntries.accountId))
+      .where(eq(ledgerEntries.transactionId, transaction.id));
+
+    return {
+      publicId: transaction.publicId,
+      type: transaction.type,
+      metadata: transaction.metadata ?? null,
+      entries: entryRows.map((row) => ({
+        publicId: row.publicId,
+        transactionPublicId: transaction.publicId,
+        accountPublicId: row.accountPublicId,
+        amount: row.amount,
+        balanceAfter: row.balanceAfter,
+        createdAt: row.createdAt,
+      })),
+      createdAt: transaction.createdAt,
+    };
+  }
+
+  async findRecentForAccount(
+    accountPublicId: string,
+    limit: number,
+    tx?: TransactionContext,
+  ): Promise<AccountMovement[]> {
+    const rows = await this.conn(tx)
+      .select({
+        transactionPublicId: transactions.publicId,
+        type: transactions.type,
+        metadata: transactions.metadata,
+        amount: ledgerEntries.amount,
+        balanceAfter: ledgerEntries.balanceAfter,
+        createdAt: transactions.createdAt,
+      })
+      .from(ledgerEntries)
+      .innerJoin(accounts, eq(accounts.id, ledgerEntries.accountId))
+      .innerJoin(transactions, eq(transactions.id, ledgerEntries.transactionId))
+      .where(eq(accounts.publicId, accountPublicId))
+      .orderBy(desc(ledgerEntries.id))
+      .limit(limit);
+
+    return rows.map((row) => ({
+      transactionPublicId: row.transactionPublicId,
+      type: row.type,
+      metadata: row.metadata ?? null,
+      amount: row.amount,
+      balanceAfter: row.balanceAfter,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  private conn(tx?: TransactionContext): Database | DatabaseTransaction {
+    return tx ? toDatabaseTransaction(tx) : this.db;
   }
 }

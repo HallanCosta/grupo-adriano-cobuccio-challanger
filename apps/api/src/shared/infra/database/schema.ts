@@ -25,7 +25,10 @@ export const accountType = pgEnum('account_type', [
   'SYSTEM_EQUITY',
 ]);
 
-export const transactionType = pgEnum('transaction_type', ['OPENING']);
+export const transactionType = pgEnum('transaction_type', [
+  'OPENING',
+  'DEPOSIT',
+]);
 
 export const users = pgTable(
   'users',
@@ -128,8 +131,33 @@ export const ledgerEntries = pgTable(
   ],
 );
 
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    id: bigint('id', { mode: 'bigint' })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    key: text('key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    transactionId: bigint('transaction_id', { mode: 'bigint' }).references(
+      () => transactions.id,
+      { onDelete: 'restrict' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique('idempotency_keys_user_id_key_unique').on(table.userId, table.key),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type AccountRow = typeof accounts.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type LedgerEntryRow = typeof ledgerEntries.$inferSelect;
+export type IdempotencyKeyRow = typeof idempotencyKeys.$inferSelect;

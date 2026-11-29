@@ -20,7 +20,7 @@ import { DrizzleLedgerRepository } from './drizzleLedgerRepository.js';
  */
 export const seedSystemLedger = async (db: Database): Promise<void> => {
   const accountRepo = new DrizzleAccountRepository(db);
-  const ledger = new DrizzleLedgerRepository();
+  const ledger = new DrizzleLedgerRepository(db);
 
   await db.transaction(async (tx) => {
     const ctx = tx as unknown as TransactionContext;

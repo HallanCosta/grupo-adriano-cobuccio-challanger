@@ -3,6 +3,16 @@ import type { LedgerPosting } from '@/modules/ledger/domain/posting.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import type { TransactionType } from '@/modules/ledger/domain/transactionType.js';
 
+export type AccountMovement = {
+  transactionPublicId: string;
+  type: TransactionType;
+  metadata: Record<string, unknown> | null;
+  /** Signed integer cents on this account. */
+  amount: bigint;
+  balanceAfter: bigint;
+  createdAt: Date;
+};
+
 export type PostTransactionInput = {
   type: TransactionType;
   postings: LedgerPosting[];
@@ -19,4 +29,15 @@ export abstract class LedgerRepository {
     input: PostTransactionInput,
     tx: TransactionContext,
   ): Promise<Transaction>;
+
+  abstract findByPublicId(
+    publicId: string,
+    tx?: TransactionContext,
+  ): Promise<Transaction | null>;
+
+  abstract findRecentForAccount(
+    accountPublicId: string,
+    limit: number,
+    tx?: TransactionContext,
+  ): Promise<AccountMovement[]>;
 }
