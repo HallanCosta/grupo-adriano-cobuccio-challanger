@@ -1,10 +1,46 @@
 import type { TransactionContext } from '@/shared/application/ports/unitOfWork.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
+import type { AccountType } from '@/modules/ledger/domain/accountType.js';
 
 export abstract class AccountRepository {
-  /** Opens the USER_WALLET account of a user with balance 0. */
+  /** Opens the USER_WALLET account of a user, with no ledger entries (balance 0). */
   abstract openUserWallet(
     userId: string,
     tx: TransactionContext,
   ): Promise<Account>;
+
+  /** Creates a system account (user_id null) or returns the one that already exists. */
+  abstract openSystemAccount(
+    type: AccountType,
+    tx: TransactionContext,
+  ): Promise<Account>;
+
+  abstract findByPublicId(
+    publicId: string,
+    tx?: TransactionContext,
+  ): Promise<Account | null>;
+
+  abstract findByType(
+    type: AccountType,
+    tx?: TransactionContext,
+  ): Promise<Account | null>;
+
+  /**
+   * Latest `balance_after` of the account, or 0 when it has no entries.
+   * Throws if the account does not exist.
+   */
+  abstract getBalance(
+    accountPublicId: string,
+    tx?: TransactionContext,
+  ): Promise<bigint>;
+
+  /**
+   * Locks the given accounts with `SELECT … FOR UPDATE` in a stable order
+   * (by internal `id`) so concurrent postings cannot deadlock or compute
+   * `balance_after` from a stale last entry.
+   */
+  abstract lockByPublicIds(
+    publicIds: string[],
+    tx: TransactionContext,
+  ): Promise<Account[]>;
 }

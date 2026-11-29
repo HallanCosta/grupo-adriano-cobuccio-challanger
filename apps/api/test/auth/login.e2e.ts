@@ -5,6 +5,7 @@ import pg from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '@/appModule.js';
+import { resetDatabase } from '@test/support/resetDatabase.js';
 
 const credentials = {
   name: 'Maria Silva',
@@ -33,7 +34,7 @@ describe('authentication (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await db.query('TRUNCATE accounts, users CASCADE');
+    await resetDatabase(db);
     await request(app.getHttpServer())
       .post('/auth/register')
       .send(credentials)
@@ -155,9 +156,14 @@ describe('authentication (e2e)', () => {
     });
 
     it('returns 401 without a token', async () => {
-      const res = await request(app.getHttpServer()).get('/auth/me').expect(401);
+      const res = await request(app.getHttpServer())
+        .get('/auth/me')
+        .expect(401);
 
-      expect(res.body).toMatchObject({ statusCode: 401, code: 'INVALID_TOKEN' });
+      expect(res.body).toMatchObject({
+        statusCode: 401,
+        code: 'INVALID_TOKEN',
+      });
     });
 
     it('returns 401 for a malformed token', async () => {
@@ -202,7 +208,7 @@ describe('authentication (e2e)', () => {
 
     it('returns 401 when the user behind a valid token no longer exists', async () => {
       const { token } = await signIn();
-      await db.query('TRUNCATE accounts, users CASCADE');
+      await resetDatabase(db);
 
       await request(app.getHttpServer())
         .get('/auth/me')

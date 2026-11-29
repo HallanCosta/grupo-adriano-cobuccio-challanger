@@ -5,6 +5,11 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '@/appModule.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
+import {
+  PublicIdPrefix,
+  publicIdPattern,
+} from '@/modules/ledger/domain/publicId.js';
+import { resetDatabase } from '@test/support/resetDatabase.js';
 
 const validBody = {
   name: 'Maria Silva',
@@ -26,7 +31,7 @@ describe('POST /auth/register (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await db.query('TRUNCATE accounts, users CASCADE');
+    await resetDatabase(db);
   });
 
   afterEach(async () => {
@@ -68,11 +73,26 @@ describe('POST /auth/register (e2e)', () => {
     expect(users.rows[0].password_hash).not.toContain(validBody.password);
 
     const accounts = await db.query(
-      'SELECT user_id, type, balance FROM accounts',
+      'SELECT user_id, type, public_id FROM accounts WHERE type = $1',
+      ['USER_WALLET'],
     );
-    expect(accounts.rows).toEqual([
-      { user_id: res.body.id, type: 'USER_WALLET', balance: '0' },
-    ]);
+    expect(accounts.rows).toHaveLength(1);
+    expect(accounts.rows[0]).toMatchObject({
+      user_id: res.body.id,
+      type: 'USER_WALLET',
+    });
+    expect(accounts.rows[0].public_id).toMatch(
+      publicIdPattern(PublicIdPrefix.account),
+    );
+
+    const entries = await db.query(
+      `SELECT count(*)::int AS total
+       FROM ledger_entries ledger
+       JOIN accounts account ON account.id = ledger.account_id
+       WHERE account.public_id = $1`,
+      [accounts.rows[0].public_id],
+    );
+    expect(entries.rows[0].total).toBe(0);
   });
 
   it('never returns the password or its hash', async () => {
@@ -107,11 +127,11 @@ describe('POST /auth/register (e2e)', () => {
     const responses = await Promise.all(
       Array.from({ length: 5 }, () => register(validBody)),
     );
-    const statuses = responses.map((res) => res.status).sort((a, b) => a - b);
+    const statuses = responses.map((response) => response.status).sort((left, right) => left - right);
 
     expect(statuses).toEqual([201, 409, 409, 409, 409]);
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
-    expect(rows[0].n).toBe(1);
+    const { rows } = await db.query('SELECT count(*)::int AS total FROM users');
+    expect(rows[0].total).toBe(1);
   });
 
   it('returns 400 with field errors for invalid input', async () => {
@@ -124,12 +144,12 @@ describe('POST /auth/register (e2e)', () => {
     }).expect(400);
 
     expect(res.body.code).toBe('VALIDATION_FAILED');
-    const fields = res.body.errors.map((e: { field: string }) => e.field);
+    const fields = res.body.errors.map((error: { field: string }) => error.field);
     expect(fields).toEqual(
       expect.arrayContaining(['name', 'email', 'password']),
     );
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
-    expect(rows[0].n).toBe(0);
+    const { rows } = await db.query('SELECT count(*)::int AS total FROM users');
+    expect(rows[0].total).toBe(0);
   });
 
   it('returns 400 when fields are missing', async () => {
@@ -149,7 +169,7 @@ describe('POST /auth/register (e2e)', () => {
 
     await register(validBody).expect(500);
 
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users');
-    expect(rows[0].n).toBe(0);
+    const { rows } = await db.query('SELECT count(*)::int AS total FROM users');
+    expect(rows[0].total).toBe(0);
   });
 });

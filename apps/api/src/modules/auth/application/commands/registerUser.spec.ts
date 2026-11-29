@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUIDv7, randomUUID } from 'node:crypto';
 import {
   type TransactionContext,
   UnitOfWork,
@@ -66,14 +66,33 @@ class FakeAccountRepository extends AccountRepository {
       throw new Error('account insert failed');
     }
     const account: Account = {
-      id: randomUUID(),
+      publicId: `acc_${randomUUIDv7()}`,
       userId,
       type: AccountType.USER_WALLET,
-      balance: 0n,
       createdAt: new Date(),
     };
     (tx as FakeTx).accounts.push(account);
     return account;
+  }
+
+  async openSystemAccount(): Promise<Account> {
+    throw new Error('not implemented');
+  }
+
+  async findByPublicId(): Promise<Account | null> {
+    throw new Error('not implemented');
+  }
+
+  async findByType(): Promise<Account | null> {
+    throw new Error('not implemented');
+  }
+
+  async getBalance(): Promise<bigint> {
+    throw new Error('not implemented');
+  }
+
+  async lockByPublicIds(): Promise<Account[]> {
+    throw new Error('not implemented');
   }
 }
 
@@ -109,7 +128,7 @@ describe('RegisterUser', () => {
     );
   });
 
-  it('creates the user and its USER_WALLET account with balance 0', async () => {
+  it('creates the user and its USER_WALLET account with an acc_ public id', async () => {
     const result = await registerUser.execute(validInput);
 
     expect(db.users).toHaveLength(1);
@@ -117,9 +136,9 @@ describe('RegisterUser', () => {
       expect.objectContaining({
         userId: result.id,
         type: AccountType.USER_WALLET,
-        balance: 0n,
       }),
     ]);
+    expect(db.accounts[0].publicId).toMatch(/^acc_/);
   });
 
   it('stores only the password hash', async () => {
