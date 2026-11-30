@@ -122,7 +122,16 @@ test.describe("account home (/carteira)", () => {
       page.getByRole("heading", { name: "Depósito concluído" }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("dialog").getByText("R$ 10,00").first()).toBeVisible();
-    await expect(page.getByText(/^txn_/)).toBeVisible();
+    const receipt = page.getByTestId("deposit-receipt-id");
+    await expect(receipt).toHaveText(/^txn_/);
+    const receiptMetrics = await receipt.evaluate((element) => {
+      const style = window.getComputedStyle(element);
+      const lineHeight = Number.parseFloat(style.lineHeight);
+      const height = element.getBoundingClientRect().height;
+      return { height, lineHeight, scrollWidth: element.scrollWidth };
+    });
+    expect(receiptMetrics.lineHeight).toBeGreaterThan(0);
+    expect(receiptMetrics.height).toBeLessThanOrEqual(receiptMetrics.lineHeight * 1.5);
 
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);

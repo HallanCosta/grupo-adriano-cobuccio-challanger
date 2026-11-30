@@ -123,7 +123,7 @@ const DepositDialogContent = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="deposit-title"
-        className="relative w-full max-w-md rounded-t-2xl border border-navy-card-border bg-navy-card p-5 shadow-[0_30px_80px_rgba(0,0,0,0.45)] sm:rounded-2xl sm:p-6"
+        className="relative w-full max-w-[34rem] overflow-x-hidden rounded-t-2xl border border-navy-card-border bg-navy-card p-5 shadow-[0_30px_80px_rgba(0,0,0,0.45)] sm:rounded-2xl sm:p-6"
       >
         <button
           type="button"
@@ -235,9 +235,12 @@ const DepositDialogContent = ({
                   {formatReceiptDate(state.deposit.createdAt)}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-                <dt className="text-navy-muted">Comprovante</dt>
-                <dd className="font-mono text-xs font-medium break-all text-white">
+              <div className="flex min-w-0 items-center justify-between gap-3 px-3 py-2.5">
+                <dt className="shrink-0 text-navy-muted">Comprovante</dt>
+                <dd
+                  data-testid="deposit-receipt-id"
+                  className="min-w-0 overflow-x-auto font-mono text-[11px] font-medium whitespace-nowrap text-white sm:text-xs"
+                >
                   {state.deposit.id}
                 </dd>
               </div>
