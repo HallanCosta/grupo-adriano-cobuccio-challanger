@@ -235,6 +235,14 @@ const registerRecipient = async (
   request: APIRequestContext,
   user: { name: string; email: string },
 ) => {
+  const session = await registerRecipientSession(request, user);
+  return session.accountNumber;
+};
+
+const registerRecipientSession = async (
+  request: APIRequestContext,
+  user: { name: string; email: string },
+) => {
   const registerResponse = await request.post(`${API_URL}/auth/register`, {
     data: { ...user, password: PASSWORD },
   });
@@ -249,7 +257,34 @@ const registerRecipient = async (
   });
   expect(accountResponse.ok()).toBeTruthy();
   const account = (await accountResponse.json()) as { accountNumber: string };
-  return account.accountNumber;
+  return {
+    accountNumber: account.accountNumber,
+    accessToken: session.accessToken,
+  };
+};
+
+const sessionTokenFrom = async (page: Page) => {
+  const cookies = await page.context().cookies();
+  const session = cookies.find((cookie) => cookie.name === SESSION_COOKIE);
+  expect(session?.value).toBeTruthy();
+  return session!.value;
+};
+
+const openCarteiraAs = async (
+  page: Page,
+  baseURL: string | undefined,
+  accessToken: string,
+) => {
+  await page.context().addCookies([
+    {
+      name: SESSION_COOKIE,
+      value: accessToken,
+      url: baseURL ?? "http://localhost:3000",
+      httpOnly: true,
+    },
+  ]);
+  await page.goto("/carteira");
+  await expect(page).toHaveURL(/\/carteira$/);
 };
 
 const openTransfer = async (page: Page) => {
@@ -579,5 +614,183 @@ test.describe("account home (/carteira)", () => {
     await expect(
       page.getByText("Seu saldo está negativo. Faça um depósito para deixá-lo positivo antes de transferir."),
     ).toHaveCount(0);
+  });
+
+  test("devolves a deposit from the movements list", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+
+    await openDeposit(page);
+    await fillDepositAmount(page, "5000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Confirmar depósito" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Depósito concluído" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+    await expect(page.getByText("Depósito via Pix")).toBeVisible();
+
+    await page.getByRole("button", { name: "Devolver" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Confirmar devolução" }),
+    ).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Devolver" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Devolução concluída" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("reversal-receipt-id")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).filter({ hasText: "Fechar" }).click();
+
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
+    await expect(page.getByText("Devolução de depósito via Pix")).toBeVisible();
+    await expect(page.getByText("Devolvido")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Devolver" })).toHaveCount(0);
+  });
+
+  test("devolves a transfer from the recipient carteira and shows it to the sender", async ({
+    page,
+    request,
+    baseURL,
+    browser,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+    const recipient = await registerRecipientSession(request, {
+      name: "Maria Silva",
+      email: uniqueEmail(),
+    });
+
+    await openDeposit(page);
+    await fillDepositAmount(page, "5000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Confirmar depósito" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Depósito concluído" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+    await openTransfer(page);
+    await page.getByRole("textbox", { name: "Número da conta" }).fill(
+      recipient.accountNumber,
+    );
+    await page.getByLabel("Valor da transferência").pressSequentially("1000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Confirmar transferência" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Transferência concluída" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(page.getByText("Transferência para Maria Silva")).toBeVisible();
+
+    const senderTransferRow = page
+      .locator("li")
+      .filter({ hasText: "Transferência para Maria Silva" });
+    await expect(
+      senderTransferRow.getByRole("button", { name: "Devolver" }),
+    ).toHaveCount(0);
+
+    const recipientPage = await browser.newPage();
+    await openCarteiraAs(recipientPage, baseURL, recipient.accessToken);
+    await expect(
+      recipientPage.getByText("Transferência de Hállan Costa"),
+    ).toBeVisible();
+
+    const recipientTransferRow = recipientPage
+      .locator("li")
+      .filter({ hasText: "Transferência de Hállan Costa" });
+    await recipientTransferRow.getByRole("button", { name: "Devolver" }).click();
+    await expect(
+      recipientPage.getByRole("heading", { name: "Confirmar devolução" }),
+    ).toBeVisible();
+    await recipientPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Devolver" })
+      .click();
+    await expect(
+      recipientPage.getByRole("heading", { name: "Devolução concluída" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await recipientPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Fechar" })
+      .filter({ hasText: "Fechar" })
+      .click();
+
+    await expect(recipientPage.getByTestId("account-balance")).toHaveText(
+      "R$ 0,00",
+    );
+    await expect(
+      recipientPage.getByText("Devolução para Hállan Costa"),
+    ).toBeVisible();
+    await expect(recipientTransferRow.getByText("Devolvido")).toBeVisible();
+    await expect(
+      recipientPage.getByRole("button", { name: "Devolver" }),
+    ).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+    await expect(page.getByText("Devolução de Maria Silva")).toBeVisible();
+    await expect(senderTransferRow.getByText("Devolvido")).toBeVisible();
+    await expect(
+      senderTransferRow.getByRole("button", { name: "Devolver" }),
+    ).toHaveCount(0);
+    await recipientPage.close();
+  });
+
+  test("shows a Portuguese error when the movement was already reversed", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+
+    await openDeposit(page);
+    await fillDepositAmount(page, "5000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Confirmar depósito" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Depósito concluído" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+    const token = await sessionTokenFrom(page);
+    const accountResponse = await request.get(`${API_URL}/accounts/me`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(accountResponse.ok()).toBeTruthy();
+    const account = (await accountResponse.json()) as {
+      transactions: { id: string; type: string }[];
+    };
+    const deposit = account.transactions.find((item) => item.type === "DEPOSIT");
+    expect(deposit).toBeTruthy();
+
+    await page.getByRole("button", { name: "Devolver" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Confirmar devolução" }),
+    ).toBeVisible();
+
+    const already = await request.post(
+      `${API_URL}/accounts/me/transactions/${deposit!.id}/reversal`,
+      { headers: { authorization: `Bearer ${token}`, "Idempotency-Key": "rev-pre" } },
+    );
+    expect(already.status()).toBe(201);
+
+    await page.getByRole("dialog").getByRole("button", { name: "Devolver" }).click();
+    await expect(
+      page.getByRole("alert").filter({
+        hasText: "Esta movimentação já foi devolvida.",
+      }),
+    ).toBeVisible({ timeout: 15_000 });
   });
 });
