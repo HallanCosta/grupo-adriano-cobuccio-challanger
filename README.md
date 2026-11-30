@@ -12,6 +12,7 @@ Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`
   - `GET /auth/me` — usuário autenticado (exige `Authorization: Bearer <token>`)
   - `GET /accounts/me` — saldo, número da conta (`NNNNNNNN-D`) e as 6 movimentações mais recentes da conta autenticada
   - `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
+  - `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos)
   - `GET /health` — saúde da API e checagem do Postgres
   - `GET /metrics` — métricas Prometheus (`prom-client`)
   - logs estruturados em JSON com `x-correlation-id`
@@ -36,7 +37,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Web      | http://localhost:3000         |
 | Cadastro | http://localhost:3000/cadastro |
 | Login    | http://localhost:3000/login    |
-| Carteira | http://localhost:3000/carteira (saldo, movimentações e depósito; exige login) |
+| Carteira | http://localhost:3000/carteira (saldo, movimentações, depósito e transferência; exige login) |
 | API      | http://localhost:3001         |
 | Health   | http://localhost:3001/health  |
 | Metrics  | http://localhost:3001/metrics |

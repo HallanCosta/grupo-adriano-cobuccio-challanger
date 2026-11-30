@@ -36,6 +36,10 @@ class FakeAccountRepository extends AccountRepository {
     return this.account?.userId === userId ? this.account : null;
   }
 
+  async findByAccountNumber(accountNumber: string): Promise<Account | null> {
+    return this.account?.accountNumber === accountNumber ? this.account : null;
+  }
+
   async getBalance(accountPublicId: string): Promise<bigint> {
     return this.balances.get(accountPublicId) ?? 0n;
   }

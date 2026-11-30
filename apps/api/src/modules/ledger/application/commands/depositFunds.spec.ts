@@ -116,6 +116,17 @@ class FakeAccountRepository extends AccountRepository {
     );
   }
 
+  async findByAccountNumber(
+    accountNumber: string,
+    tx?: TransactionContext,
+  ): Promise<Account | null> {
+    return (
+      this.store(tx).accounts.find(
+        (account) => account.accountNumber === accountNumber,
+      ) ?? null
+    );
+  }
+
   async getBalance(
     accountPublicId: string,
     tx?: TransactionContext,

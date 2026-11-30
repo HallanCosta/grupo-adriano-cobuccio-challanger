@@ -36,6 +36,13 @@
       "when": 1796004437267,
       "tag": "0004_account_number",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796066705599,
+      "tag": "0005_transfer_transaction_type",
+      "breakpoints": true
     }
   ]
 }

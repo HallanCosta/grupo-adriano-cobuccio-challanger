@@ -9,3 +9,17 @@ export const hashDepositRequest = (
   createHash('sha256')
     .update(JSON.stringify({ amount: amount.toString(), method }))
     .digest('hex');
+
+/** Stable fingerprint of a transfer request, used to detect key reuse with a different payload. */
+export const hashTransferRequest = (
+  destinationAccountNumber: string,
+  amount: bigint,
+): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify({
+        destinationAccountNumber,
+        amount: amount.toString(),
+      }),
+    )
+    .digest('hex');

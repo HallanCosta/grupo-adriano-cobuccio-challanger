@@ -21,3 +21,5 @@ No cadastro, o usuário recebe uma conta `USER` com saldo 0. O depósito autenti
 O cliente deve enviar o header `Idempotency-Key`. Uma retentativa com a mesma chave e o mesmo payload devolve o resultado original, sem um segundo lançamento. A mesma chave com outro payload responde 409.
 
 `GET /accounts/me` devolve o saldo atual (o último `balance_after`), o `accountNumber` e as 6 movimentações mais recentes da conta do usuário autenticado.
+
+A transferência interna (`POST /accounts/me/transfers`) move centavos entre duas contas `USER`, em uma transação `TRANSFER` com dois lançamentos opostos. O destinatário é identificado pelo `accountNumber`. O nome completo do destinatário (por exemplo `Maria Silva`) é gravado nos metadados e aparece nas movimentações. Transferência para a própria conta, conta inexistente ou saldo insuficiente são recusadas; o saldo é conferido dentro da transação, depois de bloquear as duas contas com `FOR UPDATE` na ordem do `id` interno. A mesma `Idempotency-Key` com o mesmo payload reexecuta o resultado original; com payload diferente responde 409. Estorno fica de fora deste fluxo.
