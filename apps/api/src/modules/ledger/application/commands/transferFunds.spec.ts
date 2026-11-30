@@ -10,6 +10,11 @@ import { IdempotencyKeyConflictError } from '@/modules/ledger/domain/errors/idem
 import { InsufficientFundsError } from '@/modules/ledger/domain/errors/insufficientFundsError.js';
 import { SelfTransferError } from '@/modules/ledger/domain/errors/selfTransferError.js';
 import { hashTransferRequest } from '@/modules/ledger/domain/idempotency.js';
+import {
+  ACCOUNT_UPDATED_EVENT,
+  type AccountUpdatedEvent,
+} from '@/modules/ledger/domain/accountUpdatedEvent.js';
+import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import {
@@ -279,12 +284,26 @@ class FakeUserNameDirectory extends UserNameDirectory {
   }
 }
 
+
+class FakeAccountEventPublisher extends AccountEventPublisher {
+  readonly events: AccountUpdatedEvent[] = [];
+
+  publish(event: AccountUpdatedEvent): void {
+    this.events.push(event);
+  }
+
+  subscribe(): () => void {
+    return () => undefined;
+  }
+}
+
 describe('TransferFunds', () => {
   const senderId = randomUUID();
   const recipientId = randomUUID();
   let db: FakeDatabase;
   let source: Account;
   let destination: Account;
+  let accountEvents: FakeAccountEventPublisher;
   let transferFunds: TransferFunds;
 
   const input = {
@@ -315,12 +334,14 @@ describe('TransferFunds', () => {
     db.balances.set(destination.publicId, 1_000n);
     db.names.set(senderId, 'Hállan Costa');
     db.names.set(recipientId, 'Maria Silva');
+    accountEvents = new FakeAccountEventPublisher();
     transferFunds = new TransferFunds(
       new FakeUnitOfWork(db),
       new FakeAccountRepository(db),
       new FakeLedgerRepository(db),
       new FakeIdempotencyKeyRepository(db),
       new FakeUserNameDirectory(db),
+      accountEvents,
     );
   });
 
@@ -433,4 +454,42 @@ describe('TransferFunds', () => {
     expect(db.transactions).toHaveLength(1);
     expect(db.balances.get(source.publicId)).toBe(7_500n);
   });
+
+  it('publishes account.updated to both sides after a transfer commits', async () => {
+    const result = await transferFunds.execute(input);
+    const destination = db.accounts.find(
+      (item) => item.accountNumber === '10000001-7',
+    );
+
+    expect(destination).toBeDefined();
+    expect(accountEvents.events).toEqual([
+      {
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: source.publicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: 'TRANSFER',
+        amount: -2_500,
+        counterpartyName: 'Maria Silva',
+      },
+      {
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: destination!.publicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: 'TRANSFER',
+        amount: 2_500,
+        counterpartyName: 'Hállan Costa',
+      },
+    ]);
+  });
+
+  it('does not publish account.updated when the transfer is replayed', async () => {
+    await transferFunds.execute(input);
+    accountEvents.events.length = 0;
+
+    const second = await transferFunds.execute(input);
+
+    expect(second.replayed).toBe(true);
+    expect(accountEvents.events).toEqual([]);
+  });
+
 });

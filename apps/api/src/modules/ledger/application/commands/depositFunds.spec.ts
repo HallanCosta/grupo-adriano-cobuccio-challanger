@@ -13,6 +13,11 @@ import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotF
 import { IdempotencyKeyConflictError } from '@/modules/ledger/domain/errors/idempotencyKeyConflictError.js';
 import { InsufficientSystemFundsError } from '@/modules/ledger/domain/errors/insufficientSystemFundsError.js';
 import { hashDepositRequest } from '@/modules/ledger/domain/idempotency.js';
+import {
+  ACCOUNT_UPDATED_EVENT,
+  type AccountUpdatedEvent,
+} from '@/modules/ledger/domain/accountUpdatedEvent.js';
+import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import {
@@ -296,11 +301,25 @@ class FakeIdempotencyKeyRepository extends IdempotencyKeyRepository {
   }
 }
 
+
+class FakeAccountEventPublisher extends AccountEventPublisher {
+  readonly events: AccountUpdatedEvent[] = [];
+
+  publish(event: AccountUpdatedEvent): void {
+    this.events.push(event);
+  }
+
+  subscribe(): () => void {
+    return () => undefined;
+  }
+}
+
 describe('DepositFunds', () => {
   const userId = randomUUID();
   let db: FakeDatabase;
   let account: Account;
   let cash: Account;
+  let accountEvents: FakeAccountEventPublisher;
   let depositFunds: DepositFunds;
 
   const input = {
@@ -329,11 +348,13 @@ describe('DepositFunds', () => {
     db.accounts.push(cash, account);
     db.balances.set(cash.publicId, SYSTEM_ACCOUNT_OPENING_CENTS);
     db.balances.set(account.publicId, 0n);
+    accountEvents = new FakeAccountEventPublisher();
     depositFunds = new DepositFunds(
       new FakeUnitOfWork(db),
       new FakeAccountRepository(db),
       new FakeLedgerRepository(db),
       new FakeIdempotencyKeyRepository(db),
+      accountEvents,
     );
   });
 
@@ -440,4 +461,30 @@ describe('DepositFunds', () => {
     );
     expect(db.transactions).toHaveLength(0);
   });
+
+  it('publishes account.updated for the credited user after commit', async () => {
+    const result = await depositFunds.execute(input);
+
+    expect(accountEvents.events).toEqual([
+      {
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: account.publicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: 'DEPOSIT',
+        amount: 10_000,
+        method: 'Pix',
+      },
+    ]);
+  });
+
+  it('does not publish account.updated when the deposit is replayed', async () => {
+    await depositFunds.execute(input);
+    accountEvents.events.length = 0;
+
+    const second = await depositFunds.execute(input);
+
+    expect(second.replayed).toBe(true);
+    expect(accountEvents.events).toEqual([]);
+  });
+
 });

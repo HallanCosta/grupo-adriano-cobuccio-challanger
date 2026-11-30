@@ -15,6 +15,7 @@ Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`
   - `GET /accounts/lookup?accountNumber=` — consulta o destinatário de uma transferência (nome completo)
   - `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos)
   - `POST /accounts/me/transactions/:id/reversal` — devolve um depósito (pelo depositante) ou uma transferência (pelo destinatário) (header `Idempotency-Key`; uma transação só pode ser devolvida uma vez)
+  - `GET /accounts/me/events` — stream SSE (`account.updated`) da conta autenticada, depois que um depósito, transferência ou devolução é gravado
   - `GET /health` — saúde da API e checagem do Postgres
   - `GET /metrics` — métricas Prometheus (`prom-client`)
   - logs estruturados em JSON com `x-correlation-id`

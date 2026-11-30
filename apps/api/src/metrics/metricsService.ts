@@ -2,6 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   collectDefaultMetrics,
   Counter,
+  Gauge,
   Histogram,
   Registry,
 } from 'prom-client';
@@ -18,6 +19,8 @@ export class MetricsService implements OnModuleInit {
   readonly transferLookupsTotal: Counter<'outcome'>;
   readonly reversalsTotal: Counter<'outcome' | 'original_type'>;
   readonly reversalAmountCentsTotal: Counter;
+  readonly sseConnectionsOpen: Gauge;
+  readonly sseEventsSentTotal: Counter<'event'>;
 
   constructor() {
     this.httpRequestsTotal = new Counter({
@@ -67,6 +70,19 @@ export class MetricsService implements OnModuleInit {
       help: 'Soma dos valores devolvidos com sucesso, em centavos (sem replays)',
       registers: [this.register],
     });
+
+    this.sseConnectionsOpen = new Gauge({
+      name: 'sse_connections_open',
+      help: 'Conexões SSE abertas em GET /accounts/me/events',
+      registers: [this.register],
+    });
+
+    this.sseEventsSentTotal = new Counter({
+      name: 'sse_events_sent_total',
+      help: 'Eventos SSE enviados, por tipo de evento',
+      labelNames: ['event'],
+      registers: [this.register],
+    });
   }
 
   recordTransfer(outcome: string, amountCents?: number): void {
@@ -92,6 +108,18 @@ export class MetricsService implements OnModuleInit {
     if (outcome === 'success' && amountCents !== undefined) {
       this.reversalAmountCentsTotal.inc(amountCents);
     }
+  }
+
+  incrementSseConnections(): void {
+    this.sseConnectionsOpen.inc();
+  }
+
+  decrementSseConnections(): void {
+    this.sseConnectionsOpen.dec();
+  }
+
+  recordSseEventSent(event: string): void {
+    this.sseEventsSentTotal.inc({ event });
   }
 
   onModuleInit(): void {

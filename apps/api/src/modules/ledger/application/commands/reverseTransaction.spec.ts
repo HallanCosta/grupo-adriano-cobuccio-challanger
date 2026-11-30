@@ -11,6 +11,11 @@ import { ReversalNotAllowedError } from '@/modules/ledger/domain/errors/reversal
 import { ReversalNotSupportedError } from '@/modules/ledger/domain/errors/reversalNotSupportedError.js';
 import { TransactionNotFoundError } from '@/modules/ledger/domain/errors/transactionNotFoundError.js';
 import { hashReversalRequest } from '@/modules/ledger/domain/idempotency.js';
+import {
+  ACCOUNT_UPDATED_EVENT,
+  type AccountUpdatedEvent,
+} from '@/modules/ledger/domain/accountUpdatedEvent.js';
+import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import {
@@ -269,6 +274,19 @@ class FakeIdempotencyKeyRepository extends IdempotencyKeyRepository {
   }
 }
 
+
+class FakeAccountEventPublisher extends AccountEventPublisher {
+  readonly events: AccountUpdatedEvent[] = [];
+
+  publish(event: AccountUpdatedEvent): void {
+    this.events.push(event);
+  }
+
+  subscribe(): () => void {
+    return () => undefined;
+  }
+}
+
 describe('ReverseTransaction', () => {
   const depositorId = randomUUID();
   const senderId = randomUUID();
@@ -278,6 +296,7 @@ describe('ReverseTransaction', () => {
   let depositor: Account;
   let source: Account;
   let destination: Account;
+  let accountEvents: FakeAccountEventPublisher;
   let reverseTransaction: ReverseTransaction;
 
   const post = (
@@ -347,11 +366,13 @@ describe('ReverseTransaction', () => {
     db.balances.set(depositor.publicId, 0n);
     db.balances.set(source.publicId, 0n);
     db.balances.set(destination.publicId, 0n);
+    accountEvents = new FakeAccountEventPublisher();
     reverseTransaction = new ReverseTransaction(
       new FakeUnitOfWork(db),
       new FakeAccountRepository(db),
       new FakeLedgerRepository(db),
       new FakeIdempotencyKeyRepository(db),
+      accountEvents,
     );
   });
 
@@ -589,4 +610,103 @@ describe('ReverseTransaction', () => {
       db.transactions.filter((item) => item.type === 'REVERSAL'),
     ).toHaveLength(1);
   });
+
+  it('publishes account.updated only to the depositor for a deposit reversal', async () => {
+    const deposit = post(
+      TransactionType.DEPOSIT,
+      [
+        { account: cash, amount: -4_000n },
+        { account: depositor, amount: 4_000n },
+      ],
+      { method: 'Pix' },
+    );
+
+    const result = await reverseTransaction.execute({
+      userId: depositorId,
+      transactionPublicId: deposit.publicId,
+      idempotencyKey: 'rev-dep-events',
+    });
+
+    expect(accountEvents.events).toEqual([
+      {
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: depositor.publicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: 'REVERSAL',
+        originalType: 'DEPOSIT',
+        amount: -4_000,
+        method: 'Pix',
+      },
+    ]);
+  });
+
+  it('publishes account.updated to both sides of a transfer reversal', async () => {
+    const transfer = post(
+      TransactionType.TRANSFER,
+      [
+        { account: source, amount: -1_500n },
+        { account: destination, amount: 1_500n },
+      ],
+      {
+        sourceAccountNumber: source.accountNumber,
+        destinationAccountNumber: destination.accountNumber,
+        sourceDisplayName: 'Hállan Costa',
+        destinationDisplayName: 'Maria Silva',
+      },
+    );
+
+    const result = await reverseTransaction.execute({
+      userId: recipientId,
+      transactionPublicId: transfer.publicId,
+      idempotencyKey: 'rev-trf-events',
+    });
+
+    expect(accountEvents.events).toEqual([
+      {
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: source.publicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: 'REVERSAL',
+        originalType: 'TRANSFER',
+        amount: 1_500,
+        counterpartyName: 'Maria Silva',
+      },
+      {
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: destination.publicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: 'REVERSAL',
+        originalType: 'TRANSFER',
+        amount: -1_500,
+        counterpartyName: 'Hállan Costa',
+      },
+    ]);
+  });
+
+  it('does not publish account.updated when the reversal is replayed', async () => {
+    const deposit = post(
+      TransactionType.DEPOSIT,
+      [
+        { account: cash, amount: -2_000n },
+        { account: depositor, amount: 2_000n },
+      ],
+      { method: 'Pix' },
+    );
+    await reverseTransaction.execute({
+      userId: depositorId,
+      transactionPublicId: deposit.publicId,
+      idempotencyKey: 'rev-replay',
+    });
+    accountEvents.events.length = 0;
+
+    const second = await reverseTransaction.execute({
+      userId: depositorId,
+      transactionPublicId: deposit.publicId,
+      idempotencyKey: 'rev-replay',
+    });
+
+    expect(second.replayed).toBe(true);
+    expect(accountEvents.events).toEqual([]);
+  });
+
 });

@@ -3,12 +3,17 @@ import {
   type TransactionContext,
   UnitOfWork,
 } from '@/shared/application/ports/unitOfWork.js';
+import {
+  ACCOUNT_UPDATED_EVENT,
+  amountToCentsNumber,
+} from '@/modules/ledger/domain/accountUpdatedEvent.js';
 import { toDisplayName } from '@/modules/ledger/domain/displayName.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { InsufficientFundsError } from '@/modules/ledger/domain/errors/insufficientFundsError.js';
 import { SelfTransferError } from '@/modules/ledger/domain/errors/selfTransferError.js';
 import { hashTransferRequest } from '@/modules/ledger/domain/idempotency.js';
+import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
@@ -43,6 +48,8 @@ export class TransferFunds {
     private readonly idempotencyKeys: IdempotencyKeyRepository,
     @Inject(UserNameDirectory)
     private readonly userNames: UserNameDirectory,
+    @Inject(AccountEventPublisher)
+    private readonly accountEvents: AccountEventPublisher,
   ) {}
 
   async execute(input: TransferFundsInput): Promise<TransferFundsResult> {
@@ -55,7 +62,7 @@ export class TransferFunds {
       input.amount,
     );
 
-    return this.unitOfWork.run(async (tx) => {
+    const result = await this.unitOfWork.run(async (tx) => {
       const reserved = await this.idempotencyKeys.reserve(
         {
           userId: input.userId,
@@ -145,6 +152,9 @@ export class TransferFunds {
         false,
       );
     });
+
+    this.publishIfCommitted(result);
+    return result;
   }
 
   private async loadReplay(
@@ -198,6 +208,29 @@ export class TransferFunds {
       amount,
       replayed,
     };
+  }
+
+  private publishIfCommitted(result: TransferFundsResult): void {
+    if (result.replayed) {
+      return;
+    }
+    const sourceDisplayName = displayNameFromMetadata(
+      result.transaction.metadata,
+      'sourceDisplayName',
+    );
+    for (const entry of result.transaction.entries) {
+      const isSource = entry.accountPublicId === result.sourceAccountPublicId;
+      this.accountEvents.publish({
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: entry.accountPublicId,
+        transactionPublicId: result.transaction.publicId,
+        transactionType: TransactionType.TRANSFER,
+        amount: amountToCentsNumber(entry.amount),
+        counterpartyName: isSource
+          ? result.destinationDisplayName
+          : sourceDisplayName,
+      });
+    }
   }
 }
 
