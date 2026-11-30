@@ -7,7 +7,6 @@ import { CircleAlert, Lock, Mail, User } from "lucide-react";
 import { Input } from "@/components/molecules/input";
 import { registerUser } from "./actions";
 import { initialRegisterState } from "./registerState";
-import { RegisterSuccess } from "./registerSuccess";
 
 const SHORT_PASSWORD_MESSAGE = "A senha deve ter pelo menos 8 caracteres";
 
@@ -20,10 +19,6 @@ export const RegisterForm = () => {
   );
   const [passwordEdited, setPasswordEdited] = useState(false);
   const [passwordLength, setPasswordLength] = useState(0);
-
-  if (state.status === "success") {
-    return <RegisterSuccess name={state.user.name} email={state.user.email} />;
-  }
 
   const fieldErrors = state.status === "error" ? state.fieldErrors : {};
   const values =

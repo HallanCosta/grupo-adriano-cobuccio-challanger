@@ -1,8 +1,10 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { redirect } from "next/navigation";
 import { apiUrl } from "@/lib/api";
 import type { RegisterField, RegisterState } from "./registerState";
+import { saveRegisterSuccessFlash } from "./registerSuccessCookie";
 
 type ApiError = {
   message?: string | string[];
@@ -42,7 +44,8 @@ export const registerUser = async (
 
   if (response.ok) {
     const user = (await response.json()) as { name: string; email: string };
-    return { status: "success", user: { name: user.name, email: user.email } };
+    await saveRegisterSuccessFlash({ name: user.name, email: user.email });
+    redirect("/cadastro/sucesso");
   }
 
   const body = (await response.json().catch(() => ({}))) as ApiError;
