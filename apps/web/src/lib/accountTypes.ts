@@ -11,6 +11,8 @@ export type AccountTransaction = {
   amount: number;
   balanceAfter: number;
   method: string | null;
+  counterpartyName?: string;
+  counterpartyAccountNumber?: string;
   createdAt: string;
 };
 
@@ -27,10 +29,18 @@ export const movementTitle = (transaction: AccountTransaction): string => {
       ? `Depósito via ${transaction.method}`
       : "Depósito";
   }
+  if (transaction.type === "TRANSFER") {
+    const name = transaction.counterpartyName;
+    if (transaction.amount < 0) {
+      return name ? `Transferência para ${name}` : "Transferência enviada";
+    }
+    return name ? `Transferência de ${name}` : "Transferência recebida";
+  }
   return transaction.type;
 };
 
 export const movementKindLabel = (type: string): string => {
   if (type === "DEPOSIT") return "Depósito";
+  if (type === "TRANSFER") return "Transferência";
   return type;
 };

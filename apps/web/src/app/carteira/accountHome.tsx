@@ -7,6 +7,7 @@ import { AccountBalanceCard } from "@/components/organisms/accountBalanceCard";
 import { RecentMovements } from "@/components/organisms/recentMovements";
 import type { AccountOverview } from "@/lib/accountTypes";
 import { DepositDialog } from "./depositDialog";
+import { TransferDialog } from "./transferDialog";
 
 const HIDE_BALANCE_KEY = "gac_hide_balance";
 const HIDE_BALANCE_EVENT = "gac-hide-balance";
@@ -43,6 +44,8 @@ export const AccountHome = ({
   );
   const [depositOpen, setDepositOpen] = useState(false);
   const [depositInstance, setDepositInstance] = useState(0);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferInstance, setTransferInstance] = useState(0);
 
   const handleToggleHidden = () => {
     const next = !hidden;
@@ -56,6 +59,18 @@ export const AccountHome = ({
   };
 
   const handleCloseDeposit = () => setDepositOpen(false);
+
+  const handleOpenTransfer = () => {
+    setTransferInstance((current) => current + 1);
+    setTransferOpen(true);
+  };
+
+  const handleCloseTransfer = () => setTransferOpen(false);
+
+  const handleDepositFromTransfer = () => {
+    setTransferOpen(false);
+    handleOpenDeposit();
+  };
 
   return (
     <main className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-6 px-4 py-6 sm:py-8">
@@ -75,6 +90,7 @@ export const AccountHome = ({
         hidden={hidden}
         onToggleHidden={handleToggleHidden}
         onDeposit={handleOpenDeposit}
+        onTransfer={handleOpenTransfer}
       />
 
       <RecentMovements transactions={account.transactions} />
@@ -84,6 +100,14 @@ export const AccountHome = ({
         open={depositOpen}
         currentBalance={account.balance}
         onClose={handleCloseDeposit}
+      />
+
+      <TransferDialog
+        key={transferInstance}
+        open={transferOpen}
+        currentBalance={account.balance}
+        onClose={handleCloseTransfer}
+        onDeposit={handleDepositFromTransfer}
       />
     </main>
   );

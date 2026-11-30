@@ -10,6 +10,7 @@ type AccountBalanceCardProps = {
   hidden: boolean;
   onToggleHidden: () => void;
   onDeposit: () => void;
+  onTransfer: () => void;
 };
 
 export const AccountBalanceCard = ({
@@ -17,6 +18,7 @@ export const AccountBalanceCard = ({
   hidden,
   onToggleHidden,
   onDeposit,
+  onTransfer,
 }: AccountBalanceCardProps) => {
   const isNegative = balance < 0;
   const formatted = formatBrlFromCents(balance);
@@ -66,8 +68,8 @@ export const AccountBalanceCard = ({
       {isNegative && !hidden ? (
         <div className="mt-4">
           <AlertBanner tone="warn">
-            Seu saldo está negativo, por isso novos envios estão bloqueados.
-            Um depósito será somado ao saldo atual.
+            Seu saldo está negativo. Para transferir, deposite até o saldo
+            ficar positivo novamente. Um depósito será somado ao saldo atual.
           </AlertBanner>
         </div>
       ) : null}
@@ -75,7 +77,7 @@ export const AccountBalanceCard = ({
       <div className="mt-6 flex items-start justify-center gap-8 sm:gap-12">
         <QuickActionButton
           label="Transferir"
-          disabled
+          onClick={onTransfer}
           icon={
             <ArrowLeftRight
               aria-hidden="true"

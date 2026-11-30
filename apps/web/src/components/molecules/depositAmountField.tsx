@@ -4,12 +4,16 @@ import type { ChangeEvent } from "react";
 import { formatCentsInput, parseDigitsToCents } from "@/lib/money";
 
 type DepositAmountFieldProps = {
+  id?: string;
+  label?: string;
   cents: number;
   error?: string;
   onCentsChange: (cents: number) => void;
 };
 
 export const DepositAmountField = ({
+  id = "deposit-amount",
+  label = "Valor do depósito",
   cents,
   error,
   onCentsChange,
@@ -20,8 +24,8 @@ export const DepositAmountField = ({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor="deposit-amount" className="block text-xs text-navy-muted">
-        Valor do depósito
+      <label htmlFor={id} className="block text-xs text-navy-muted">
+        {label}
       </label>
       <div
         className={[
@@ -31,19 +35,19 @@ export const DepositAmountField = ({
       >
         <span className="text-sm font-medium text-navy-muted">R$</span>
         <input
-          id="deposit-amount"
+          id={id}
           inputMode="numeric"
           autoComplete="off"
           placeholder="0,00"
           value={formatCentsInput(cents)}
           onChange={handleChange}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "deposit-amount-error" : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           className="h-full w-full bg-transparent text-sm text-navy-input-text outline-none placeholder:text-navy-placeholder"
         />
       </div>
       {error ? (
-        <p id="deposit-amount-error" role="alert" className="text-xs text-danger">
+        <p id={`${id}-error`} role="alert" className="text-xs text-danger">
           {error}
         </p>
       ) : null}
