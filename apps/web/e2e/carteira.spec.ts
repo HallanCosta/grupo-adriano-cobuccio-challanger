@@ -4,7 +4,182 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const resolveRepoRoot = (): string => {
+  const candidates = [
+    process.cwd(),
+    path.resolve(process.cwd(), ".."),
+    path.resolve(process.cwd(), "../.."),
+  ];
+  const found = candidates.find((dir) =>
+    existsSync(path.join(dir, "docker-compose.yml")),
+  );
+  if (!found) {
+    throw new Error(`Could not locate repo root from ${process.cwd()}`);
+  }
+  return found;
+};
+
+const readDotEnv = (repoRoot: string): Record<string, string> => {
+  const envPath = path.join(repoRoot, ".env");
+  if (!existsSync(envPath)) return {};
+  const values: Record<string, string> = {};
+  for (const line of readFileSync(envPath, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const separator = trimmed.indexOf("=");
+    if (separator === -1) continue;
+    values[trimmed.slice(0, separator)] = trimmed.slice(separator + 1);
+  }
+  return values;
+};
+
+const databaseUrl = (): string => {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  const env = readDotEnv(resolveRepoRoot());
+  if (env.DATABASE_URL) return env.DATABASE_URL;
+  const user = env.POSTGRES_USER ?? "test";
+  const password = env.POSTGRES_PASSWORD ?? "test123";
+  const database = env.POSTGRES_DB ?? "test";
+  const port = env.POSTGRES_PORT ?? "5432";
+  return `postgresql://${user}:${password}@localhost:${port}/${database}`;
+};
+
+const resolveApiPackageJson = (): string => {
+  const candidates = [
+    path.join(resolveRepoRoot(), "apps/api/package.json"),
+    path.resolve(process.cwd(), "apps/api/package.json"),
+    path.resolve(process.cwd(), "../api/package.json"),
+  ];
+  const found = candidates.find((candidate) => existsSync(candidate));
+  if (!found) {
+    throw new Error(
+      `Could not locate apps/api/package.json from ${process.cwd()}`,
+    );
+  }
+  return found;
+};
+
+const forceNegativeBalance = async (
+  accountNumber: string,
+  debitCents: number,
+) => {
+  if (!/^[0-9]{8}-[0-9]$/.test(accountNumber)) {
+    throw new Error(`Invalid account number: ${accountNumber}`);
+  }
+
+  const requireFromApi = createRequire(resolveApiPackageJson());
+  const { Client } = requireFromApi("pg") as {
+    Client: new (config: { connectionString: string }) => {
+      connect: () => Promise<void>;
+      query: (sql: string, params?: unknown[]) => Promise<unknown>;
+      end: () => Promise<void>;
+    };
+  };
+  const client = new Client({ connectionString: databaseUrl() });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const result = (await client.query(
+      `
+      WITH user_account AS (
+        SELECT id
+        FROM accounts
+        WHERE account_number = $1
+      ),
+      cash_account AS (
+        SELECT id
+        FROM accounts
+        WHERE type = 'EXTERNAL_CASH' AND user_id IS NULL
+      ),
+      user_balance AS (
+        SELECT COALESCE(
+          (
+            SELECT balance_after
+            FROM ledger_entries
+            WHERE account_id = (SELECT id FROM user_account)
+            ORDER BY id DESC
+            LIMIT 1
+          ),
+          0
+        ) AS balance
+      ),
+      cash_balance AS (
+        SELECT COALESCE(
+          (
+            SELECT balance_after
+            FROM ledger_entries
+            WHERE account_id = (SELECT id FROM cash_account)
+            ORDER BY id DESC
+            LIMIT 1
+          ),
+          0
+        ) AS balance
+      ),
+      ins_tx AS (
+        INSERT INTO transactions (public_id, type)
+        VALUES ($2, 'TRANSFER')
+        RETURNING id
+      ),
+      ins_user AS (
+        INSERT INTO ledger_entries (
+          public_id,
+          transaction_id,
+          account_id,
+          amount,
+          balance_after
+        )
+        SELECT $3, ins_tx.id, user_account.id, (0 - $5::bigint), user_balance.balance - $5::bigint
+        FROM ins_tx, user_account, user_balance
+        RETURNING id
+      ),
+      ins_cash AS (
+        INSERT INTO ledger_entries (
+          public_id,
+          transaction_id,
+          account_id,
+          amount,
+          balance_after
+        )
+        SELECT $4, ins_tx.id, cash_account.id, $5::bigint, cash_balance.balance + $5::bigint
+        FROM ins_tx, cash_account, cash_balance
+        RETURNING id
+      )
+      SELECT
+        (SELECT id FROM user_account) AS user_account_id,
+        (SELECT id FROM cash_account) AS cash_account_id,
+        (SELECT id FROM ins_user) AS user_entry_id,
+        (SELECT id FROM ins_cash) AS cash_entry_id
+      `,
+      [
+        accountNumber,
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        debitCents,
+      ],
+    )) as { rows: Array<Record<string, unknown>> };
+    const row = result.rows[0];
+    if (
+      !row?.user_account_id ||
+      !row?.cash_account_id ||
+      !row?.user_entry_id ||
+      !row?.cash_entry_id
+    ) {
+      throw new Error("Could not post a negative balance fixture");
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    await client.end();
+  }
+};
 
 const API_URL = process.env.PLAYWRIGHT_API_URL ?? "http://localhost:3001";
 const SESSION_COOKIE = "gac_session";
@@ -56,6 +231,34 @@ const fillDepositAmount = async (page: Page, digits: string) => {
   await page.getByLabel("Valor do depósito").pressSequentially(digits);
 };
 
+const registerRecipient = async (
+  request: APIRequestContext,
+  user: { name: string; email: string },
+) => {
+  const registerResponse = await request.post(`${API_URL}/auth/register`, {
+    data: { ...user, password: PASSWORD },
+  });
+  expect(registerResponse.status()).toBe(201);
+  const loginResponse = await request.post(`${API_URL}/auth/login`, {
+    data: { email: user.email, password: PASSWORD },
+  });
+  expect(loginResponse.ok()).toBeTruthy();
+  const session = (await loginResponse.json()) as { accessToken: string };
+  const accountResponse = await request.get(`${API_URL}/accounts/me`, {
+    headers: { authorization: `Bearer ${session.accessToken}` },
+  });
+  expect(accountResponse.ok()).toBeTruthy();
+  const account = (await accountResponse.json()) as { accountNumber: string };
+  return account.accountNumber;
+};
+
+const openTransfer = async (page: Page) => {
+  await page.getByRole("button", { name: "Transferir" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Transferir" })).toBeVisible();
+};
+
+
 test.describe("account home (/carteira)", () => {
   test("shows a zero balance and empty movements after registration", async ({
     page,
@@ -101,7 +304,7 @@ test.describe("account home (/carteira)", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(accountMenu).toBeFocused();
-    await expect(page.getByRole("button", { name: "Transferir" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Transferir" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Depositar" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Extrato" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Receber" })).toHaveCount(0);
@@ -241,5 +444,140 @@ test.describe("account home (/carteira)", () => {
     await page.getByRole("button", { name: "Fechar janela" }).click();
     await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
     await expect(page.getByText("Nenhuma movimentação encontrada.")).toBeVisible();
+  });
+
+  test("looks up a recipient and completes a transfer", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+    const recipientNumber = await registerRecipient(request, {
+      name: "Maria Silva",
+      email: uniqueEmail(),
+    });
+
+    await openDeposit(page);
+    await fillDepositAmount(page, "5000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Confirmar depósito" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Depósito concluído" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+
+    await openTransfer(page);
+    await page.getByRole("textbox", { name: "Número da conta" }).fill("10000000-0");
+    await page.getByLabel("Valor da transferência").pressSequentially("1000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(
+      page.getByRole("alert").filter({
+        hasText: "Informe um número de conta válido",
+      }),
+    ).toBeVisible();
+
+    await page.getByRole("textbox", { name: "Número da conta" }).fill(
+      (await page.getByTestId("account-number").textContent()) ?? "",
+    );
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(
+      page.getByRole("alert").filter({
+        hasText: "Não é possível transferir para a própria conta",
+      }),
+    ).toBeVisible();
+
+    await page.getByRole("textbox", { name: "Número da conta" }).fill(recipientNumber);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Confirmar transferência" }),
+    ).toBeVisible();
+    await expect(page.getByText("Maria Silva")).toBeVisible();
+    await expect(page.getByText(recipientNumber)).toBeVisible();
+    await page.getByRole("button", { name: "Confirmar transferência" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Transferência concluída" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("transfer-receipt-id")).toBeVisible();
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 40,00");
+    await expect(page.getByText("Transferência para Maria Silva")).toBeVisible();
+  });
+
+  test("blocks a transfer larger than the current balance", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+    const recipientNumber = await registerRecipient(request, {
+      name: "Maria Silva",
+      email: uniqueEmail(),
+    });
+
+    await openTransfer(page);
+    await page.getByRole("textbox", { name: "Número da conta" }).fill(recipientNumber);
+    await page.getByLabel("Valor da transferência").pressSequentially("100");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(page.getByLabel("Valor da transferência")).toBeVisible();
+    await expect(page.getByText("Saldo insuficiente.")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Transferir" }),
+    ).toBeVisible();
+  });
+
+  test("keeps Transferir enabled on a negative balance and asks for a deposit first", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+
+    const accountNumber = (
+      await page.getByTestId("account-number").innerText()
+    ).trim();
+    await forceNegativeBalance(accountNumber, 100);
+    await page.reload();
+
+    await expect(page.getByTestId("account-balance")).toHaveText("-R$ 1,00");
+    await expect(page.getByRole("button", { name: "Transferir" })).toBeEnabled();
+    await expect(
+      page.getByText(
+        "Seu saldo está negativo. Para transferir, deposite até o saldo ficar positivo novamente. Um depósito será somado ao saldo atual.",
+      ),
+    ).toBeVisible();
+
+    await openTransfer(page);
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByText(
+        "Seu saldo está negativo. Faça um depósito para deixá-lo positivo antes de transferir.",
+      ),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("textbox", { name: "Número da conta" }),
+    ).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Continuar" })).toHaveCount(
+      0,
+    );
+
+    await dialog.getByRole("button", { name: "Depositar" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Depositar" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Valor do depósito")).toBeVisible();
+    await expect(
+      page.getByText("Seu saldo está negativo. Faça um depósito para deixá-lo positivo antes de transferir."),
+    ).toHaveCount(0);
   });
 });
