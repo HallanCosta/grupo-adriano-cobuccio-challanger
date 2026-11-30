@@ -15,6 +15,7 @@ export class MetricsService implements OnModuleInit {
   >;
   readonly transfersTotal: Counter<'outcome'>;
   readonly transferAmountCentsTotal: Counter;
+  readonly transferLookupsTotal: Counter<'outcome'>;
 
   constructor() {
     this.httpRequestsTotal = new Counter({
@@ -44,6 +45,13 @@ export class MetricsService implements OnModuleInit {
       help: 'Soma dos valores transferidos com sucesso, em centavos (sem replays)',
       registers: [this.register],
     });
+
+    this.transferLookupsTotal = new Counter({
+      name: 'ledger_transfer_lookups_total',
+      help: 'Total de consultas de destinatário de transferência, por resultado',
+      labelNames: ['outcome'],
+      registers: [this.register],
+    });
   }
 
   recordTransfer(outcome: string, amountCents?: number): void {
@@ -51,6 +59,10 @@ export class MetricsService implements OnModuleInit {
     if (outcome === 'success' && amountCents !== undefined) {
       this.transferAmountCentsTotal.inc(amountCents);
     }
+  }
+
+  recordTransferLookup(outcome: string): void {
+    this.transferLookupsTotal.inc({ outcome });
   }
 
   onModuleInit(): void {
