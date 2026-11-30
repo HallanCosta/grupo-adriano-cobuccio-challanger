@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
-import { AuthCardHeader } from "@/components/molecules/authCardHeader";
-import { Button } from "@/components/atoms/button";
+import { AccountShell } from "@/components/templates/accountShell";
+import { AccountTopbar } from "@/components/organisms/accountTopbar";
+import { getAccount } from "@/lib/account";
 import { getCurrentUser } from "@/lib/currentUser";
+import { firstNameOf } from "@/lib/firstName";
+import { AccountHome } from "./accountHome";
 import { logout } from "./actions";
 
 /** Reads the session per request, so it must render behind a Suspense boundary. */
@@ -9,13 +12,15 @@ export const CarteiraContent = async () => {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
+  const account = await getAccount();
+  if (!account) redirect("/login");
+
+  const firstName = firstNameOf(user.name);
+
   return (
-    <>
-      <AuthCardHeader title="Sua carteira" description={`Olá, ${user.name}!`} />
-      <p className="text-sm text-navy-muted">Você entrou como {user.email}.</p>
-      <form action={logout} className="mt-6">
-        <Button type="submit">Sair</Button>
-      </form>
-    </>
+    <AccountShell>
+      <AccountTopbar firstName={firstName} logoutAction={logout} />
+      <AccountHome firstName={firstName} account={account} />
+    </AccountShell>
   );
 };

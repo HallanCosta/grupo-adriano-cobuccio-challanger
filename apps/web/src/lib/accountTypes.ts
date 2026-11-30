@@ -1,0 +1,35 @@
+export const DEPOSIT_METHODS = ["Pix", "Boleto", "Cartão de débito"] as const;
+
+export type DepositMethod = (typeof DEPOSIT_METHODS)[number];
+
+export const isDepositMethod = (value: string): value is DepositMethod =>
+  DEPOSIT_METHODS.some((method) => method === value);
+
+export type AccountTransaction = {
+  id: string;
+  type: string;
+  amount: number;
+  balanceAfter: number;
+  method: string | null;
+  createdAt: string;
+};
+
+export type AccountOverview = {
+  accountId: string;
+  balance: number;
+  transactions: AccountTransaction[];
+};
+
+export const movementTitle = (transaction: AccountTransaction): string => {
+  if (transaction.type === "DEPOSIT") {
+    return transaction.method
+      ? `Depósito via ${transaction.method}`
+      : "Depósito";
+  }
+  return transaction.type;
+};
+
+export const movementKindLabel = (type: string): string => {
+  if (type === "DEPOSIT") return "Depósito";
+  return type;
+};

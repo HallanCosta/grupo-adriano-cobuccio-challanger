@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuthShell } from "@/components/templates/authShell";
+import { AccountPageFallback } from "@/components/templates/accountShell";
 import { CarteiraContent } from "./carteiraContent";
 
 export const metadata: Metadata = {
@@ -11,12 +11,8 @@ export const metadata: Metadata = {
 
 export default function CarteiraPage() {
   return (
-    <AuthShell>
-      <Suspense
-        fallback={<p className="text-sm text-navy-muted">Carregando…</p>}
-      >
-        <CarteiraContent />
-      </Suspense>
-    </AuthShell>
+    <Suspense fallback={<AccountPageFallback />}>
+      <CarteiraContent />
+    </Suspense>
   );
 }

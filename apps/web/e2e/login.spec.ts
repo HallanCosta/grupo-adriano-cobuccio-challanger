@@ -58,8 +58,8 @@ test.describe("login page", () => {
     await submitLogin(page);
 
     await page.waitForURL("**/carteira");
-    await expect(page.getByText(`Olá, ${name}!`)).toBeVisible();
-    await expect(page.getByText(`Você entrou como ${email}.`)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Olá, Maria" })).toBeVisible();
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
   });
 
   test("keeps the session token in an httpOnly cookie", async ({ page }) => {

@@ -36,7 +36,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Web      | http://localhost:3000         |
 | Cadastro | http://localhost:3000/cadastro |
 | Login    | http://localhost:3000/login    |
-| Carteira | http://localhost:3000/carteira (exige login) |
+| Carteira | http://localhost:3000/carteira (saldo, movimentações e depósito; exige login) |
 | API      | http://localhost:3001         |
 | Health   | http://localhost:3001/health  |
 | Metrics  | http://localhost:3001/metrics |
@@ -58,7 +58,7 @@ pnpm install
 pnpm test            # unitários
 pnpm test:e2e        # API (Vitest) + web (Playwright)
 pnpm test:e2e:api    # integração da API com o Postgres (banco separado, <POSTGRES_DB>_test)
-pnpm test:e2e:web    # Playwright em /cadastro e /login, contra o Compose (http://localhost:3000)
+pnpm test:e2e:web    # Playwright em /cadastro, /login e /carteira, contra o Compose (http://localhost:3000)
 ```
 
 Na primeira execução do e2e web, instale o Chromium do Playwright:
