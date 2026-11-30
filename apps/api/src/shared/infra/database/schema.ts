@@ -153,6 +153,11 @@ export const ledgerEntries = pgTable(
       table.accountId,
     ),
     index('ledger_entries_account_id_id_idx').on(table.accountId, table.id),
+    index('ledger_entries_account_id_created_at_id_idx').on(
+      table.accountId,
+      table.createdAt,
+      table.id,
+    ),
     check('ledger_entries_amount_not_zero', sql`amount <> 0`),
   ],
 );

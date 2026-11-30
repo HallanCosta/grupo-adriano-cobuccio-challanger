@@ -21,6 +21,16 @@ export type FindByPublicIdOptions = {
   forUpdate?: boolean;
 };
 
+export type AccountMovementCursor = {
+  createdAt: Date;
+  entryId: bigint;
+};
+
+export type AccountMovementPage = {
+  movements: AccountMovement[];
+  nextCursor: AccountMovementCursor | null;
+};
+
 export type PostTransactionInput = {
   type: TransactionType;
   postings: LedgerPosting[];
@@ -56,4 +66,14 @@ export abstract class LedgerRepository {
     limit: number,
     tx?: TransactionContext,
   ): Promise<AccountMovement[]>;
+
+  /**
+   * Keyset page of movements for an account, newest first
+   * (`created_at` desc, then internal entry `id` desc).
+   */
+  abstract findPageForAccount(
+    accountPublicId: string,
+    options: { limit: number; cursor?: AccountMovementCursor },
+    tx?: TransactionContext,
+  ): Promise<AccountMovementPage>;
 }

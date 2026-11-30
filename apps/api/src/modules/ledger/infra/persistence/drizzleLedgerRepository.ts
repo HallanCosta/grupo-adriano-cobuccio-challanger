@@ -21,6 +21,8 @@ import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
 import {
   LedgerRepository,
   type AccountMovement,
+  type AccountMovementCursor,
+  type AccountMovementPage,
   type FindByPublicIdOptions,
   type PostTransactionInput,
 } from '@/modules/ledger/domain/ports/ledgerRepository.js';
@@ -30,9 +32,9 @@ import {
   generatePublicId,
 } from '@/modules/ledger/domain/publicId.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
+import { listAccountMovements } from '@/modules/ledger/infra/persistence/listAccountMovements.js';
 
 const originalTransactions = alias(transactions, 'original_transactions');
-const reversalTransactions = alias(transactions, 'reversal_transactions');
 
 @Injectable()
 export class DrizzleLedgerRepository extends LedgerRepository {
@@ -242,42 +244,16 @@ export class DrizzleLedgerRepository extends LedgerRepository {
     limit: number,
     tx?: TransactionContext,
   ): Promise<AccountMovement[]> {
-    const rows = await this.conn(tx)
-      .select({
-        transactionPublicId: transactions.publicId,
-        type: transactions.type,
-        metadata: transactions.metadata,
-        amount: ledgerEntries.amount,
-        balanceAfter: ledgerEntries.balanceAfter,
-        createdAt: transactions.createdAt,
-        reversalOf: originalTransactions.publicId,
-        reversedBy: reversalTransactions.publicId,
-      })
-      .from(ledgerEntries)
-      .innerJoin(accounts, eq(accounts.id, ledgerEntries.accountId))
-      .innerJoin(transactions, eq(transactions.id, ledgerEntries.transactionId))
-      .leftJoin(
-        originalTransactions,
-        eq(originalTransactions.id, transactions.reversalOf),
-      )
-      .leftJoin(
-        reversalTransactions,
-        eq(reversalTransactions.reversalOf, transactions.id),
-      )
-      .where(eq(accounts.publicId, accountPublicId))
-      .orderBy(desc(ledgerEntries.id))
-      .limit(limit);
+    const page = await this.findPageForAccount(accountPublicId, { limit }, tx);
+    return page.movements;
+  }
 
-    return rows.map((row) => ({
-      transactionPublicId: row.transactionPublicId,
-      type: row.type,
-      metadata: row.metadata ?? null,
-      amount: row.amount,
-      balanceAfter: row.balanceAfter,
-      createdAt: row.createdAt,
-      reversalOf: row.reversalOf ?? null,
-      reversed: row.reversedBy !== null,
-    }));
+  async findPageForAccount(
+    accountPublicId: string,
+    options: { limit: number; cursor?: AccountMovementCursor },
+    tx?: TransactionContext,
+  ): Promise<AccountMovementPage> {
+    return listAccountMovements(this.conn(tx), accountPublicId, options);
   }
 
   private async lockOriginalId(
