@@ -12,7 +12,7 @@ Endpoints iniciais:
 
 A carteira é a tabela `accounts` (sem coluna de saldo). O saldo atual de uma conta é o `balance_after` do seu último lançamento em `ledger_entries` (ordenado pelo `id` interno), ou 0 se ainda não houver lançamentos. Cada transação tem dois lançamentos em contas diferentes, em centavos inteiros, que somam zero. Os lançamentos são imutáveis.
 
-As tabelas `accounts`, `transactions` e `ledger_entries` têm um `id` interno (`bigint` identity, usado em FKs e na ordem dos lançamentos) e um `public_id` único (`acc_`, `txn_` ou `le_` + UUID v7). Só o `public_id` aparece na API. O `users.id` continua sendo um UUID.
+As tabelas `accounts`, `transactions` e `ledger_entries` têm um `id` interno (`bigint` identity, usado em FKs e na ordem dos lançamentos) e um `public_id` único (`acc_`, `txn_` ou `le_` + UUID v7). Só o `public_id` aparece na API. O `users.id` continua sendo um UUID. Cada conta também tem um `account_number` único no formato brasileiro `NNNNNNNN-D` (8 dígitos, hífen e um dígito verificador 0–9, gerado por um sequence do Postgres a partir de 10000000 e um mod-10 ponderado).
 
 No migrate, o sistema abre `EXTERNAL_CASH` com R$ 3.000.000 (300000000 centavos) em uma transação de abertura contra `SYSTEM_EQUITY`. O seed é idempotente.
 
@@ -20,4 +20,4 @@ No cadastro, o usuário recebe uma conta `USER` com saldo 0. O depósito autenti
 
 O cliente deve enviar o header `Idempotency-Key`. Uma retentativa com a mesma chave e o mesmo payload devolve o resultado original, sem um segundo lançamento. A mesma chave com outro payload responde 409.
 
-`GET /accounts/me` devolve o saldo atual (o último `balance_after`) e as 6 movimentações mais recentes da conta do usuário autenticado.
+`GET /accounts/me` devolve o saldo atual (o último `balance_after`), o `accountNumber` e as 6 movimentações mais recentes da conta do usuário autenticado.

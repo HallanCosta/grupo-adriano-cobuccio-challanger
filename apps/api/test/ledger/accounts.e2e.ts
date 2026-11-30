@@ -12,6 +12,11 @@ import {
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
 import {
+  ACCOUNT_NUMBER_PATTERN,
+  checkDigitFor,
+  isValidAccountNumber,
+} from '@/modules/ledger/domain/accountNumber.js';
+import {
   publicIdPattern,
   PublicIdPrefix,
 } from '@/modules/ledger/domain/publicId.js';
@@ -96,6 +101,7 @@ describe('accounts (e2e)', () => {
 
     expect(response.body).toEqual({
       accountId: expect.stringMatching(publicIdPattern(PublicIdPrefix.account)),
+      accountNumber: expect.stringMatching(ACCOUNT_NUMBER_PATTERN),
       balance: 0,
       transactions: [],
     });
@@ -125,6 +131,7 @@ describe('accounts (e2e)', () => {
     const account = await getAccount(token).expect(200);
     expect(account.body).toEqual({
       accountId: expect.stringMatching(publicIdPattern(PublicIdPrefix.account)),
+      accountNumber: expect.stringMatching(ACCOUNT_NUMBER_PATTERN),
       balance: 10_000,
       transactions: [
         {
@@ -529,5 +536,48 @@ describe('accounts (e2e)', () => {
         },
       ]),
     );
+  });
+
+  it('exposes a unique Brazilian-style account number on GET /accounts/me', async () => {
+    const first = await registerAndSignIn();
+    const second = await registerAndSignIn('joao@example.com');
+
+    const firstAccount = await getAccount(first.token).expect(200);
+    const secondAccount = await getAccount(second.token).expect(200);
+
+    expect(isValidAccountNumber(firstAccount.body.accountNumber)).toBe(true);
+    expect(isValidAccountNumber(secondAccount.body.accountNumber)).toBe(true);
+    expect(firstAccount.body.accountNumber).not.toBe(
+      secondAccount.body.accountNumber,
+    );
+
+    const stored = await db.query<{ account_number: string; type: string }>(
+      'SELECT account_number, type FROM accounts',
+    );
+    const numbers = stored.rows.map((row) => row.account_number);
+    expect(numbers).toHaveLength(4);
+    expect(new Set(numbers).size).toBe(4);
+    for (const accountNumber of numbers) {
+      expect(isValidAccountNumber(accountNumber)).toBe(true);
+    }
+  });
+
+  it('keeps the SQL check-digit function in sync with the domain', async () => {
+    const result = await db.query<{ digit: string }>(
+      'SELECT account_number_check_digit($1) AS digit',
+      ['10000000'],
+    );
+    expect(result.rows[0]?.digit).toBe(checkDigitFor('10000000'));
+    expect(result.rows[0]?.digit).toBe('8');
+  });
+
+  it('rejects an account number that does not match the format check', async () => {
+    const existing = await db.query<{ id: string }>('SELECT id FROM accounts LIMIT 1');
+    await expect(
+      db.query('UPDATE accounts SET account_number = $1 WHERE id = $2', [
+        '123',
+        existing.rows[0]?.id,
+      ]),
+    ).rejects.toThrow(/account_number_format/);
   });
 });

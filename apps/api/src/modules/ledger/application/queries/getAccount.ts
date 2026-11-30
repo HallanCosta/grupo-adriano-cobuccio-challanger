@@ -9,6 +9,7 @@ import { RECENT_ACCOUNT_TRANSACTIONS_LIMIT } from '@/modules/ledger/domain/accou
 
 export type AccountView = {
   accountPublicId: string;
+  accountNumber: string;
   balance: bigint;
   movements: AccountMovement[];
 };
@@ -36,6 +37,7 @@ export class GetAccount {
 
     return {
       accountPublicId: account.publicId,
+      accountNumber: account.accountNumber,
       balance,
       movements,
     };

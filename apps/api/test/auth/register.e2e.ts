@@ -6,6 +6,10 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '@/appModule.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import {
+  ACCOUNT_NUMBER_PATTERN,
+  isValidAccountNumber,
+} from '@/modules/ledger/domain/accountNumber.js';
+import {
   PublicIdPrefix,
   publicIdPattern,
 } from '@/modules/ledger/domain/publicId.js';
@@ -73,7 +77,7 @@ describe('POST /auth/register (e2e)', () => {
     expect(users.rows[0].password_hash).not.toContain(validBody.password);
 
     const accounts = await db.query(
-      'SELECT user_id, type, public_id FROM accounts WHERE type = $1',
+      'SELECT user_id, type, public_id, account_number FROM accounts WHERE type = $1',
       ['USER'],
     );
     expect(accounts.rows).toHaveLength(1);
@@ -84,6 +88,18 @@ describe('POST /auth/register (e2e)', () => {
     expect(accounts.rows[0].public_id).toMatch(
       publicIdPattern(PublicIdPrefix.account),
     );
+    expect(accounts.rows[0].account_number).toMatch(ACCOUNT_NUMBER_PATTERN);
+    expect(isValidAccountNumber(accounts.rows[0].account_number)).toBe(true);
+
+    const allAccounts = await db.query(
+      'SELECT account_number FROM accounts',
+    );
+    expect(allAccounts.rows).toHaveLength(3);
+    const numbers = allAccounts.rows.map((row) => row.account_number);
+    expect(new Set(numbers).size).toBe(3);
+    for (const accountNumber of numbers) {
+      expect(isValidAccountNumber(accountNumber)).toBe(true);
+    }
 
     const entries = await db.query(
       `SELECT count(*)::int AS total

@@ -69,6 +69,7 @@ class FakeAccountRepository extends AccountRepository {
       publicId: `acc_${randomUUIDv7()}`,
       userId,
       type: AccountType.USER,
+      accountNumber: '10000000-8',
       createdAt: new Date(),
     };
     (tx as FakeTx).accounts.push(account);
