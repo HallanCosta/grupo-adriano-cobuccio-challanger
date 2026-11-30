@@ -1,7 +1,6 @@
 "use client";
 
-import { EyeIcon, EyeOffIcon } from "@/components/atoms/fieldIcons";
-import { DepositIcon, SendIcon } from "@/components/atoms/accountIcons";
+import { ArrowDownToLine, ArrowLeftRight, Eye, EyeOff } from "lucide-react";
 import { AlertBanner } from "@/components/molecules/alertBanner";
 import { QuickActionButton } from "@/components/molecules/quickActionButton";
 import { formatBrlFromCents } from "@/lib/money";
@@ -42,9 +41,17 @@ export const AccountBalanceCard = ({
           className="group grid size-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-white/5 focus-visible:outline-none"
         >
           {hidden ? (
-            <EyeOffIcon className="size-4 stroke-navy-muted group-hover:stroke-gold" />
+            <EyeOff
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-4 stroke-navy-muted group-hover:stroke-gold"
+            />
           ) : (
-            <EyeIcon className="size-4 stroke-navy-muted group-hover:stroke-gold" />
+            <Eye
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-4 stroke-navy-muted group-hover:stroke-gold"
+            />
           )}
         </button>
       </div>
@@ -72,12 +79,24 @@ export const AccountBalanceCard = ({
         <QuickActionButton
           label="Transferir"
           disabled
-          icon={<SendIcon className="size-5 stroke-current" />}
+          icon={
+            <ArrowLeftRight
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-5 stroke-current"
+            />
+          }
         />
         <QuickActionButton
           label="Depositar"
           onClick={onDeposit}
-          icon={<DepositIcon className="size-5 stroke-current" />}
+          icon={
+            <ArrowDownToLine
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-5 stroke-current"
+            />
+          }
         />
       </div>
     </section>
