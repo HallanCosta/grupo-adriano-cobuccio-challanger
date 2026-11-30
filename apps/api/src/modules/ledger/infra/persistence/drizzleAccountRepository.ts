@@ -156,6 +156,19 @@ export class DrizzleAccountRepository extends AccountRepository {
     return row ? toAccount(row) : null;
   }
 
+  async findByAccountNumber(
+    accountNumber: string,
+    tx?: TransactionContext,
+  ): Promise<Account | null> {
+    const rows = await this.conn(tx)
+      .select()
+      .from(accounts)
+      .where(eq(accounts.accountNumber, accountNumber))
+      .limit(1);
+    const row = rows[0];
+    return row ? toAccount(row) : null;
+  }
+
   async getBalance(
     accountPublicId: string,
     tx?: TransactionContext,

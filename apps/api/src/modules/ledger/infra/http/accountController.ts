@@ -39,6 +39,8 @@ export type AccountTransactionResponse = {
   amount: number;
   balanceAfter: number;
   method?: string;
+  counterpartyName?: string;
+  counterpartyAccountNumber?: string;
   createdAt: string;
 };
 
@@ -68,12 +70,22 @@ export class AccountController {
         const method = isDepositMethod(movement.metadata?.method)
           ? movement.metadata.method
           : undefined;
+        const counterparty = counterpartyFrom(movement);
         return {
           id: movement.transactionPublicId,
           type: movement.type,
           amount: toCentsNumber(movement.amount),
           balanceAfter: toCentsNumber(movement.balanceAfter),
           ...(method ? { method } : {}),
+          ...(counterparty.counterpartyName
+            ? { counterpartyName: counterparty.counterpartyName }
+            : {}),
+          ...(counterparty.counterpartyAccountNumber
+            ? {
+                counterpartyAccountNumber:
+                  counterparty.counterpartyAccountNumber,
+              }
+            : {}),
           createdAt: movement.createdAt.toISOString(),
         };
       }),
@@ -114,5 +126,34 @@ const toDepositResponse = (result: DepositFundsResult): DepositResponse => {
     balanceAfter: toCentsNumber(result.accountBalanceAfter),
     entryId: entry.publicId,
     createdAt: result.transaction.createdAt.toISOString(),
+  };
+};
+
+const metadataString = (
+  metadata: Record<string, unknown> | null,
+  key: string,
+): string | undefined => {
+  const value = metadata?.[key];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+};
+
+const counterpartyFrom = (movement: {
+  type: string;
+  amount: bigint;
+  metadata: Record<string, unknown> | null;
+}): { counterpartyName?: string; counterpartyAccountNumber?: string } => {
+  if (movement.type !== 'TRANSFER') {
+    return {};
+  }
+  const outgoing = movement.amount < 0n;
+  return {
+    counterpartyName: metadataString(
+      movement.metadata,
+      outgoing ? 'destinationDisplayName' : 'sourceDisplayName',
+    ),
+    counterpartyAccountNumber: metadataString(
+      movement.metadata,
+      outgoing ? 'destinationAccountNumber' : 'sourceAccountNumber',
+    ),
   };
 };

@@ -1,18 +1,25 @@
 import { Module } from '@nestjs/common';
+import { MetricsModule } from '@/metrics/metricsModule.js';
 import { DepositFunds } from './application/commands/depositFunds.js';
+import { TransferFunds } from './application/commands/transferFunds.js';
 import { GetAccount } from './application/queries/getAccount.js';
 import { AccountRepository } from './domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from './domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from './domain/ports/ledgerRepository.js';
+import { UserNameDirectory } from './domain/ports/userNameDirectory.js';
 import { AccountController } from './infra/http/accountController.js';
+import { TransferController } from './infra/http/transferController.js';
 import { DrizzleAccountRepository } from './infra/persistence/drizzleAccountRepository.js';
 import { DrizzleIdempotencyKeyRepository } from './infra/persistence/drizzleIdempotencyKeyRepository.js';
 import { DrizzleLedgerRepository } from './infra/persistence/drizzleLedgerRepository.js';
+import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDirectory.js';
 
 @Module({
-  controllers: [AccountController],
+  imports: [MetricsModule],
+  controllers: [AccountController, TransferController],
   providers: [
     DepositFunds,
+    TransferFunds,
     GetAccount,
     { provide: AccountRepository, useClass: DrizzleAccountRepository },
     { provide: LedgerRepository, useClass: DrizzleLedgerRepository },
@@ -20,6 +27,7 @@ import { DrizzleLedgerRepository } from './infra/persistence/drizzleLedgerReposi
       provide: IdempotencyKeyRepository,
       useClass: DrizzleIdempotencyKeyRepository,
     },
+    { provide: UserNameDirectory, useClass: DrizzleUserNameDirectory },
   ],
   exports: [AccountRepository, LedgerRepository],
 })

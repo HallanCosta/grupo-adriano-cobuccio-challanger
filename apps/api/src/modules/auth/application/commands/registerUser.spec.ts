@@ -92,6 +92,10 @@ class FakeAccountRepository extends AccountRepository {
     throw new Error('not implemented');
   }
 
+  async findByAccountNumber(): Promise<Account | null> {
+    throw new Error('not implemented');
+  }
+
   async getBalance(): Promise<bigint> {
     throw new Error('not implemented');
   }

@@ -1,0 +1,423 @@
+import { randomUUIDv7, randomUUID } from 'node:crypto';
+import {
+  type TransactionContext,
+  UnitOfWork,
+} from '@/shared/application/ports/unitOfWork.js';
+import type { Account } from '@/modules/ledger/domain/account.js';
+import { AccountType } from '@/modules/ledger/domain/accountType.js';
+import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
+import { IdempotencyKeyConflictError } from '@/modules/ledger/domain/errors/idempotencyKeyConflictError.js';
+import { InsufficientFundsError } from '@/modules/ledger/domain/errors/insufficientFundsError.js';
+import { SelfTransferError } from '@/modules/ledger/domain/errors/selfTransferError.js';
+import { hashTransferRequest } from '@/modules/ledger/domain/idempotency.js';
+import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
+import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
+import {
+  LedgerRepository,
+  type AccountMovement,
+  type PostTransactionInput,
+} from '@/modules/ledger/domain/ports/ledgerRepository.js';
+import { UserNameDirectory } from '@/modules/ledger/domain/ports/userNameDirectory.js';
+import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
+import type { Transaction } from '@/modules/ledger/domain/transaction.js';
+import { TransferFunds } from './transferFunds.js';
+
+type FakeTx = TransactionContext & { db: FakeDatabase };
+
+type IdempotencyRecord = {
+  id: bigint;
+  userId: string;
+  key: string;
+  requestHash: string;
+  transactionPublicId: string | null;
+};
+
+class FakeDatabase {
+  accounts: Account[] = [];
+  balances = new Map<string, bigint>();
+  names = new Map<string, string>();
+  transactions: Transaction[] = [];
+  keys: IdempotencyRecord[] = [];
+  nextKeyId = 1n;
+}
+
+class FakeUnitOfWork extends UnitOfWork {
+  constructor(private readonly db: FakeDatabase) {
+    super();
+  }
+
+  async run<T>(work: (tx: TransactionContext) => Promise<T>): Promise<T> {
+    const snapshot: FakeDatabase = {
+      accounts: [...this.db.accounts],
+      balances: new Map(this.db.balances),
+      names: new Map(this.db.names),
+      transactions: this.db.transactions.map((transaction) => ({
+        ...transaction,
+        entries: [...transaction.entries],
+      })),
+      keys: this.db.keys.map((record) => ({ ...record })),
+      nextKeyId: this.db.nextKeyId,
+    };
+    const tx = { db: snapshot } as unknown as FakeTx;
+    const result = await work(tx);
+    this.db.accounts = snapshot.accounts;
+    this.db.balances = snapshot.balances;
+    this.db.names = snapshot.names;
+    this.db.transactions = snapshot.transactions;
+    this.db.keys = snapshot.keys;
+    this.db.nextKeyId = snapshot.nextKeyId;
+    return result;
+  }
+}
+
+class FakeAccountRepository extends AccountRepository {
+  constructor(private readonly initial: FakeDatabase) {
+    super();
+  }
+
+  private store(tx?: TransactionContext): FakeDatabase {
+    return tx ? (tx as FakeTx).db : this.initial;
+  }
+
+  async openUserAccount(): Promise<Account> {
+    throw new Error('not implemented');
+  }
+  async openSystemAccount(): Promise<Account> {
+    throw new Error('not implemented');
+  }
+  async findByPublicId(publicId: string, tx?: TransactionContext) {
+    return (
+      this.store(tx).accounts.find((account) => account.publicId === publicId) ??
+      null
+    );
+  }
+  async findByType(type: AccountType, tx?: TransactionContext) {
+    return (
+      this.store(tx).accounts.find((account) => account.type === type) ?? null
+    );
+  }
+  async findByUserId(userId: string, tx?: TransactionContext) {
+    return (
+      this.store(tx).accounts.find((account) => account.userId === userId) ??
+      null
+    );
+  }
+  async findByAccountNumber(accountNumber: string, tx?: TransactionContext) {
+    return (
+      this.store(tx).accounts.find(
+        (account) => account.accountNumber === accountNumber,
+      ) ?? null
+    );
+  }
+  async getBalance(accountPublicId: string, tx?: TransactionContext) {
+    return this.store(tx).balances.get(accountPublicId) ?? 0n;
+  }
+  async lockByPublicIds(publicIds: string[], tx: TransactionContext) {
+    return publicIds.map((publicId) => {
+      const account = this.store(tx).accounts.find(
+        (item) => item.publicId === publicId,
+      );
+      if (!account) {
+        throw new AccountNotFoundError();
+      }
+      return account;
+    });
+  }
+}
+
+class FakeLedgerRepository extends LedgerRepository {
+  constructor(private readonly initial: FakeDatabase) {
+    super();
+  }
+
+  private store(tx?: TransactionContext): FakeDatabase {
+    return tx ? (tx as FakeTx).db : this.initial;
+  }
+
+  async post(input: PostTransactionInput, tx: TransactionContext) {
+    const db = this.store(tx);
+    const now = new Date();
+    const publicId = `txn_${randomUUIDv7()}`;
+    const entries: LedgerEntry[] = input.postings.map((posting) => {
+      const previous = db.balances.get(posting.accountPublicId) ?? 0n;
+      const balanceAfter = previous + posting.amount;
+      db.balances.set(posting.accountPublicId, balanceAfter);
+      return {
+        publicId: `le_${randomUUIDv7()}`,
+        transactionPublicId: publicId,
+        accountPublicId: posting.accountPublicId,
+        amount: posting.amount,
+        balanceAfter,
+        createdAt: now,
+      };
+    });
+    const transaction: Transaction = {
+      publicId,
+      type: input.type,
+      metadata: input.metadata ?? null,
+      entries,
+      createdAt: now,
+    };
+    db.transactions.push(transaction);
+    return transaction;
+  }
+
+  async findByPublicId(publicId: string, tx?: TransactionContext) {
+    return (
+      this.store(tx).transactions.find((item) => item.publicId === publicId) ??
+      null
+    );
+  }
+
+  async findRecentForAccount(
+    accountPublicId: string,
+    limit: number,
+    tx?: TransactionContext,
+  ): Promise<AccountMovement[]> {
+    const movements: AccountMovement[] = [];
+    for (const transaction of [...this.store(tx).transactions].reverse()) {
+      const entry = transaction.entries.find(
+        (item) => item.accountPublicId === accountPublicId,
+      );
+      if (!entry) {
+        continue;
+      }
+      movements.push({
+        transactionPublicId: transaction.publicId,
+        type: transaction.type,
+        metadata: transaction.metadata,
+        amount: entry.amount,
+        balanceAfter: entry.balanceAfter,
+        createdAt: transaction.createdAt,
+      });
+      if (movements.length === limit) {
+        break;
+      }
+    }
+    return movements;
+  }
+}
+
+class FakeIdempotencyKeyRepository extends IdempotencyKeyRepository {
+  constructor(private readonly initial: FakeDatabase) {
+    super();
+  }
+
+  private store(tx?: TransactionContext): FakeDatabase {
+    return tx ? (tx as FakeTx).db : this.initial;
+  }
+
+  async reserve(
+    input: { userId: string; key: string; requestHash: string },
+    tx: TransactionContext,
+  ) {
+    const db = this.store(tx);
+    const existing = db.keys.find(
+      (record) => record.userId === input.userId && record.key === input.key,
+    );
+    if (!existing) {
+      const record: IdempotencyRecord = {
+        id: db.nextKeyId,
+        userId: input.userId,
+        key: input.key,
+        requestHash: input.requestHash,
+        transactionPublicId: null,
+      };
+      db.nextKeyId += 1n;
+      db.keys.push(record);
+      return { outcome: 'acquired' as const, id: record.id };
+    }
+    if (existing.requestHash !== input.requestHash) {
+      throw new IdempotencyKeyConflictError();
+    }
+    if (!existing.transactionPublicId) {
+      throw new Error('Idempotency key was reserved without a transaction');
+    }
+    return {
+      outcome: 'replay' as const,
+      transactionPublicId: existing.transactionPublicId,
+    };
+  }
+
+  async attachTransaction(
+    id: bigint,
+    transactionPublicId: string,
+    tx: TransactionContext,
+  ) {
+    const record = this.store(tx).keys.find((item) => item.id === id);
+    if (!record) {
+      throw new Error('Idempotency key not found');
+    }
+    record.transactionPublicId = transactionPublicId;
+  }
+}
+
+class FakeUserNameDirectory extends UserNameDirectory {
+  constructor(private readonly initial: FakeDatabase) {
+    super();
+  }
+
+  private store(tx?: TransactionContext): FakeDatabase {
+    return tx ? (tx as FakeTx).db : this.initial;
+  }
+
+  async findNameByUserId(userId: string, tx?: TransactionContext) {
+    return this.store(tx).names.get(userId) ?? null;
+  }
+}
+
+describe('TransferFunds', () => {
+  const senderId = randomUUID();
+  const recipientId = randomUUID();
+  let db: FakeDatabase;
+  let source: Account;
+  let destination: Account;
+  let transferFunds: TransferFunds;
+
+  const input = {
+    userId: senderId,
+    destinationAccountNumber: '10000001-7',
+    amount: 2_500n,
+    idempotencyKey: 'trf-1',
+  };
+
+  beforeEach(() => {
+    db = new FakeDatabase();
+    source = {
+      publicId: `acc_${randomUUIDv7()}`,
+      userId: senderId,
+      type: AccountType.USER,
+      accountNumber: '10000000-8',
+      createdAt: new Date(),
+    };
+    destination = {
+      publicId: `acc_${randomUUIDv7()}`,
+      userId: recipientId,
+      type: AccountType.USER,
+      accountNumber: '10000001-7',
+      createdAt: new Date(),
+    };
+    db.accounts.push(source, destination);
+    db.balances.set(source.publicId, 10_000n);
+    db.balances.set(destination.publicId, 1_000n);
+    db.names.set(senderId, 'Hállan Costa');
+    db.names.set(recipientId, 'Maria Silva');
+    transferFunds = new TransferFunds(
+      new FakeUnitOfWork(db),
+      new FakeAccountRepository(db),
+      new FakeLedgerRepository(db),
+      new FakeIdempotencyKeyRepository(db),
+      new FakeUserNameDirectory(db),
+    );
+  });
+
+  it('posts a balanced transfer and moves the amount between user accounts', async () => {
+    const result = await transferFunds.execute(input);
+
+    expect(result.replayed).toBe(false);
+    expect(result.amount).toBe(2_500n);
+    expect(result.destinationAccountNumber).toBe('10000001-7');
+    expect(result.destinationDisplayName).toBe('Maria Silva');
+    expect(result.sourceAccountPublicId).toBe(source.publicId);
+    expect(result.sourceBalanceAfter).toBe(7_500n);
+    expect(result.transaction.type).toBe('TRANSFER');
+    expect(result.transaction.metadata).toEqual({
+      sourceAccountNumber: '10000000-8',
+      destinationAccountNumber: '10000001-7',
+      sourceDisplayName: 'Hállan Costa',
+      destinationDisplayName: 'Maria Silva',
+    });
+    expect(result.transaction.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          accountPublicId: source.publicId,
+          amount: -2_500n,
+          balanceAfter: 7_500n,
+        }),
+        expect.objectContaining({
+          accountPublicId: destination.publicId,
+          amount: 2_500n,
+          balanceAfter: 3_500n,
+        }),
+      ]),
+    );
+    expect(db.balances.get(source.publicId)).toBe(7_500n);
+    expect(db.balances.get(destination.publicId)).toBe(3_500n);
+    expect(db.transactions).toHaveLength(1);
+  });
+
+  it('rejects a transfer to the same account', async () => {
+    await expect(
+      transferFunds.execute({
+        ...input,
+        destinationAccountNumber: source.accountNumber,
+      }),
+    ).rejects.toBeInstanceOf(SelfTransferError);
+    expect(db.transactions).toHaveLength(0);
+    expect(db.balances.get(source.publicId)).toBe(10_000n);
+    expect(db.keys).toHaveLength(0);
+  });
+
+  it('rejects an unknown destination account', async () => {
+    await expect(
+      transferFunds.execute({
+        ...input,
+        destinationAccountNumber: '10000002-6',
+      }),
+    ).rejects.toBeInstanceOf(AccountNotFoundError);
+    expect(db.transactions).toHaveLength(0);
+    expect(db.keys).toHaveLength(0);
+  });
+
+  it('rejects a transfer to a system account as not found', async () => {
+    db.accounts.push({
+      publicId: `acc_${randomUUIDv7()}`,
+      userId: null,
+      type: AccountType.EXTERNAL_CASH,
+      accountNumber: '10000003-5',
+      createdAt: new Date(),
+    });
+
+    await expect(
+      transferFunds.execute({
+        ...input,
+        destinationAccountNumber: '10000003-5',
+      }),
+    ).rejects.toBeInstanceOf(AccountNotFoundError);
+    expect(db.transactions).toHaveLength(0);
+  });
+
+  it('refuses a transfer that would take the source below zero', async () => {
+    await expect(
+      transferFunds.execute({ ...input, amount: 10_001n }),
+    ).rejects.toBeInstanceOf(InsufficientFundsError);
+    expect(db.transactions).toHaveLength(0);
+    expect(db.balances.get(source.publicId)).toBe(10_000n);
+    expect(db.balances.get(destination.publicId)).toBe(1_000n);
+    expect(db.keys).toHaveLength(0);
+  });
+
+  it('returns the original transaction on an idempotent retry', async () => {
+    const first = await transferFunds.execute(input);
+    const second = await transferFunds.execute(input);
+
+    expect(second.replayed).toBe(true);
+    expect(second.transaction.publicId).toBe(first.transaction.publicId);
+    expect(second.sourceBalanceAfter).toBe(first.sourceBalanceAfter);
+    expect(db.transactions).toHaveLength(1);
+    expect(db.balances.get(source.publicId)).toBe(7_500n);
+    expect(hashTransferRequest(input.destinationAccountNumber, input.amount)).toHaveLength(
+      64,
+    );
+  });
+
+  it('rejects the same idempotency key with a different payload', async () => {
+    await transferFunds.execute(input);
+
+    await expect(
+      transferFunds.execute({ ...input, amount: 1_000n }),
+    ).rejects.toBeInstanceOf(IdempotencyKeyConflictError);
+    expect(db.transactions).toHaveLength(1);
+    expect(db.balances.get(source.publicId)).toBe(7_500n);
+  });
+});

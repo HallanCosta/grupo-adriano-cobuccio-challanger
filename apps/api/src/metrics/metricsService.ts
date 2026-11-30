@@ -13,6 +13,8 @@ export class MetricsService implements OnModuleInit {
   readonly httpRequestDurationSeconds: Histogram<
     'method' | 'route' | 'status_code'
   >;
+  readonly transfersTotal: Counter<'outcome'>;
+  readonly transferAmountCentsTotal: Counter;
 
   constructor() {
     this.httpRequestsTotal = new Counter({
@@ -29,6 +31,26 @@ export class MetricsService implements OnModuleInit {
       buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
       registers: [this.register],
     });
+
+    this.transfersTotal = new Counter({
+      name: 'ledger_transfers_total',
+      help: 'Total de transferências internas, por resultado',
+      labelNames: ['outcome'],
+      registers: [this.register],
+    });
+
+    this.transferAmountCentsTotal = new Counter({
+      name: 'ledger_transfer_amount_cents_total',
+      help: 'Soma dos valores transferidos com sucesso, em centavos (sem replays)',
+      registers: [this.register],
+    });
+  }
+
+  recordTransfer(outcome: string, amountCents?: number): void {
+    this.transfersTotal.inc({ outcome });
+    if (outcome === 'success' && amountCents !== undefined) {
+      this.transferAmountCentsTotal.inc(amountCents);
+    }
   }
 
   onModuleInit(): void {

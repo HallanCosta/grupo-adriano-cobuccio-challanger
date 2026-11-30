@@ -29,6 +29,7 @@ export const accountType = pgEnum('account_type', [
 export const transactionType = pgEnum('transaction_type', [
   'OPENING',
   'DEPOSIT',
+  'TRANSFER',
 ]);
 
 /** 8-digit bodies for `accounts.account_number` (10_000_000–99_999_999). */
