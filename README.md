@@ -40,7 +40,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Web      | http://localhost:3000         |
 | Cadastro | http://localhost:3000/cadastro |
 | Login    | http://localhost:3000/login    |
-| Carteira | http://localhost:3000/carteira (saldo, movimentações, depósito, transferência e devolução; exige login) |
+| Carteira | http://localhost:3000/carteira (saldo, movimentações, depósito, transferência e devolução em tempo real; exige login) |
 | API      | http://localhost:3001         |
 | Health   | http://localhost:3001/health  |
 | Metrics  | http://localhost:3001/metrics |
@@ -51,6 +51,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 - A API assina um JWT (`@nestjs/jwt`, HS256) no `POST /auth/login`. Todas as rotas exigem `Authorization: Bearer <token>`, exceto as marcadas com `@Public()` (`/`, `/health`, `/metrics`, `POST /auth/register` e `POST /auth/login`).
 - Credenciais erradas (e-mail inexistente ou senha incorreta) devolvem sempre o mesmo `401 INVALID_CREDENTIALS`.
 - O web guarda o token em um cookie `httpOnly` (`gac_session`) pela Server Action de `/login`. "Lembrar de mim" torna o cookie persistente; sem ele, é um cookie de sessão. Em HTTPS, defina `SESSION_COOKIE_SECURE=true`.
+- A home da carteira escuta `GET /carteira/events`, um proxy no servidor Next que encaminha o stream da API com o token da sessão. O navegador não vê o JWT.
 - Configuração (veja `.env.example`): `JWT_SECRET` (obrigatório, mínimo de 32 caracteres; a API não sobe sem ele) e `JWT_EXPIRES_IN` (segundos, padrão 3600). Gere um segredo com `openssl rand -base64 48`.
 
 ## Testes
@@ -62,7 +63,7 @@ pnpm install
 pnpm test            # unitários
 pnpm test:e2e        # API (Vitest) + web (Playwright)
 pnpm test:e2e:api    # integração da API com o Postgres (banco separado, <POSTGRES_DB>_test)
-pnpm test:e2e:web    # Playwright em /cadastro, /login e /carteira, contra o Compose (http://localhost:3000)
+pnpm test:e2e:web    # Playwright em /cadastro, /login e /carteira (incluindo atualização em tempo real), contra o Compose (http://localhost:3000)
 ```
 
 Na primeira execução do e2e web, instale o Chromium do Playwright:
