@@ -60,6 +60,10 @@ class FakeLedgerRepository extends LedgerRepository {
     throw new Error('not implemented');
   }
 
+  async findReversalOf(): Promise<Transaction | null> {
+    return null;
+  }
+
   async findRecentForAccount(
     _accountPublicId: string,
     limit: number,
@@ -111,6 +115,8 @@ describe('GetAccount', () => {
         amount: 100n,
         balanceAfter: BigInt(position) * 100n,
         createdAt: new Date(2026, 0, position),
+        reversalOf: null,
+        reversed: false,
       };
     });
 

@@ -16,6 +16,8 @@ export class MetricsService implements OnModuleInit {
   readonly transfersTotal: Counter<'outcome'>;
   readonly transferAmountCentsTotal: Counter;
   readonly transferLookupsTotal: Counter<'outcome'>;
+  readonly reversalsTotal: Counter<'outcome' | 'original_type'>;
+  readonly reversalAmountCentsTotal: Counter;
 
   constructor() {
     this.httpRequestsTotal = new Counter({
@@ -52,6 +54,19 @@ export class MetricsService implements OnModuleInit {
       labelNames: ['outcome'],
       registers: [this.register],
     });
+
+    this.reversalsTotal = new Counter({
+      name: 'ledger_reversals_total',
+      help: 'Total de devoluções de depósito ou transferência, por resultado e tipo original',
+      labelNames: ['outcome', 'original_type'],
+      registers: [this.register],
+    });
+
+    this.reversalAmountCentsTotal = new Counter({
+      name: 'ledger_reversal_amount_cents_total',
+      help: 'Soma dos valores devolvidos com sucesso, em centavos (sem replays)',
+      registers: [this.register],
+    });
   }
 
   recordTransfer(outcome: string, amountCents?: number): void {
@@ -63,6 +78,20 @@ export class MetricsService implements OnModuleInit {
 
   recordTransferLookup(outcome: string): void {
     this.transferLookupsTotal.inc({ outcome });
+  }
+
+  recordReversal(
+    outcome: string,
+    originalType?: string,
+    amountCents?: number,
+  ): void {
+    this.reversalsTotal.inc({
+      outcome,
+      original_type: originalType ?? 'unknown',
+    });
+    if (outcome === 'success' && amountCents !== undefined) {
+      this.reversalAmountCentsTotal.inc(amountCents);
+    }
   }
 
   onModuleInit(): void {

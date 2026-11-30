@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
+  foreignKey,
   index,
   jsonb,
   pgEnum,
@@ -30,6 +31,7 @@ export const transactionType = pgEnum('transaction_type', [
   'OPENING',
   'DEPOSIT',
   'TRANSFER',
+  'REVERSAL',
 ]);
 
 /** 8-digit bodies for `accounts.account_number` (10_000_000–99_999_999). */
@@ -106,11 +108,20 @@ export const transactions = pgTable(
     publicId: text('public_id').notNull(),
     type: transactionType('type').notNull(),
     metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+    reversalOf: bigint('reversal_of', { mode: 'bigint' }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [unique('transactions_public_id_unique').on(table.publicId)],
+  (table) => [
+    unique('transactions_public_id_unique').on(table.publicId),
+    unique('transactions_reversal_of_unique').on(table.reversalOf),
+    foreignKey({
+      name: 'transactions_reversal_of_transactions_id_fk',
+      columns: [table.reversalOf],
+      foreignColumns: [table.id],
+    }).onDelete('restrict'),
+  ],
 );
 
 export const ledgerEntries = pgTable(

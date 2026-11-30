@@ -23,3 +23,10 @@ export const hashTransferRequest = (
       }),
     )
     .digest('hex');
+
+/** Stable fingerprint of a reversal request, used to detect key reuse with a different payload. */
+export const hashReversalRequest = (transactionPublicId: string): string =>
+  createHash('sha256')
+    .update(JSON.stringify({ transactionPublicId }))
+    .digest('hex');
+
