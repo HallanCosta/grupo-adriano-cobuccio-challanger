@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { AccountNumberLine } from "@/components/molecules/accountNumberLine";
 import { AccountBalanceCard } from "@/components/organisms/accountBalanceCard";
 import { RecentMovements } from "@/components/organisms/recentMovements";
 import type { AccountOverview } from "@/lib/accountTypes";
@@ -57,6 +58,7 @@ export const AccountHome = ({ firstName, account }: AccountHomeProps) => {
         <p className="mt-1 text-sm text-navy-muted">
           Veja seu saldo e suas últimas movimentações.
         </p>
+        <AccountNumberLine accountNumber={account.accountNumber} />
       </div>
 
       <AccountBalanceCard

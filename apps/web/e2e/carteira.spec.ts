@@ -68,10 +68,26 @@ test.describe("account home (/carteira)", () => {
     });
 
     await expect(page.getByRole("heading", { name: "Olá, Maria" })).toBeVisible();
+    await expect(
+      page.getByText("Veja seu saldo e suas últimas movimentações."),
+    ).toBeVisible();
+    const accountNumber = page.getByTestId("account-number");
+    await expect(accountNumber).toHaveText(/^[0-9]{8}-[0-9]$/);
+    const accountNumberValue = (await accountNumber.innerText()).trim();
+    await expect(page.getByText(`Conta ${accountNumberValue}`)).toBeVisible();
+
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: "Copiar número da conta" }).click();
+    await expect(page.getByRole("status")).toHaveText("Copiado");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      accountNumberValue,
+    );
+
     await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
     await expect(page.getByText("Nenhuma movimentação encontrada.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Enviar" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Receber" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Transferir" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Receber" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Enviar" })).toHaveCount(0);
     await expect(page.getByText("Ver extrato completo")).toBeVisible();
     await expect(page.getByText("Modo demonstração")).toHaveCount(0);
   });

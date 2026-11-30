@@ -16,6 +16,7 @@ export type AccountTransaction = {
 
 export type AccountOverview = {
   accountId: string;
+  accountNumber: string;
   balance: number;
   transactions: AccountTransaction[];
 };

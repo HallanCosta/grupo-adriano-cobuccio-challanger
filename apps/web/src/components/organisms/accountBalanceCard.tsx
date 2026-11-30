@@ -1,11 +1,7 @@
 "use client";
 
 import { EyeIcon, EyeOffIcon } from "@/components/atoms/fieldIcons";
-import {
-  DepositIcon,
-  ReceiveIcon,
-  SendIcon,
-} from "@/components/atoms/accountIcons";
+import { DepositIcon, SendIcon } from "@/components/atoms/accountIcons";
 import { AlertBanner } from "@/components/molecules/alertBanner";
 import { QuickActionButton } from "@/components/molecules/quickActionButton";
 import { formatBrlFromCents } from "@/lib/money";
@@ -74,14 +70,9 @@ export const AccountBalanceCard = ({
 
       <div className="mt-6 flex items-start justify-center gap-8 sm:gap-12">
         <QuickActionButton
-          label="Enviar"
+          label="Transferir"
           disabled
           icon={<SendIcon className="size-5 stroke-current" />}
-        />
-        <QuickActionButton
-          label="Receber"
-          disabled
-          icon={<ReceiveIcon className="size-5 stroke-current" />}
         />
         <QuickActionButton
           label="Depositar"
