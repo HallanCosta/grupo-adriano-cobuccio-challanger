@@ -13,6 +13,10 @@ export type AccountTransaction = {
   method: string | null;
   counterpartyName?: string;
   counterpartyAccountNumber?: string;
+  originalType?: string;
+  reversalOf?: string;
+  reversed: boolean;
+  reversible: boolean;
   createdAt: string;
 };
 
@@ -36,11 +40,26 @@ export const movementTitle = (transaction: AccountTransaction): string => {
     }
     return name ? `Transferência de ${name}` : "Transferência recebida";
   }
+  if (transaction.type === "REVERSAL") {
+    if (transaction.originalType === "DEPOSIT" || transaction.method) {
+      return transaction.method
+        ? `Devolução de depósito via ${transaction.method}`
+        : "Devolução de depósito";
+    }
+    const name = transaction.counterpartyName;
+    // Recipient returning funds (amount < 0): Devolução para {sender}.
+    // Sender receiving them back (amount > 0): Devolução de {recipient}.
+    if (transaction.amount < 0) {
+      return name ? `Devolução para ${name}` : "Devolução enviada";
+    }
+    return name ? `Devolução de ${name}` : "Devolução recebida";
+  }
   return transaction.type;
 };
 
 export const movementKindLabel = (type: string): string => {
   if (type === "DEPOSIT") return "Depósito";
   if (type === "TRANSFER") return "Transferência";
+  if (type === "REVERSAL") return "Devolução";
   return type;
 };

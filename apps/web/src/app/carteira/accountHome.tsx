@@ -5,8 +5,9 @@ import { AccountNumberLine } from "@/components/molecules/accountNumberLine";
 import { AccountUserMenu } from "@/components/molecules/accountUserMenu";
 import { AccountBalanceCard } from "@/components/organisms/accountBalanceCard";
 import { RecentMovements } from "@/components/organisms/recentMovements";
-import type { AccountOverview } from "@/lib/accountTypes";
+import type { AccountOverview, AccountTransaction } from "@/lib/accountTypes";
 import { DepositDialog } from "./depositDialog";
+import { ReversalDialog } from "./reversalDialog";
 import { TransferDialog } from "./transferDialog";
 
 const HIDE_BALANCE_KEY = "gac_hide_balance";
@@ -46,6 +47,9 @@ export const AccountHome = ({
   const [depositInstance, setDepositInstance] = useState(0);
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferInstance, setTransferInstance] = useState(0);
+  const [reversalTarget, setReversalTarget] =
+    useState<AccountTransaction | null>(null);
+  const [reversalInstance, setReversalInstance] = useState(0);
 
   const handleToggleHidden = () => {
     const next = !hidden;
@@ -72,6 +76,13 @@ export const AccountHome = ({
     handleOpenDeposit();
   };
 
+  const handleOpenReversal = (transaction: AccountTransaction) => {
+    setReversalInstance((current) => current + 1);
+    setReversalTarget(transaction);
+  };
+
+  const handleCloseReversal = () => setReversalTarget(null);
+
   return (
     <main className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-6 px-4 py-6 sm:py-8">
       <div>
@@ -93,7 +104,10 @@ export const AccountHome = ({
         onTransfer={handleOpenTransfer}
       />
 
-      <RecentMovements transactions={account.transactions} />
+      <RecentMovements
+        transactions={account.transactions}
+        onReverse={handleOpenReversal}
+      />
 
       <DepositDialog
         key={depositInstance}
@@ -108,6 +122,12 @@ export const AccountHome = ({
         currentBalance={account.balance}
         onClose={handleCloseTransfer}
         onDeposit={handleDepositFromTransfer}
+      />
+
+      <ReversalDialog
+        key={reversalInstance}
+        transaction={reversalTarget}
+        onClose={handleCloseReversal}
       />
     </main>
   );
