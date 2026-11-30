@@ -650,7 +650,7 @@ test.describe("account home (/carteira)", () => {
 
     await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
     await expect(page.getByText("Devolução de depósito via Pix")).toBeVisible();
-    await expect(page.getByText("Devolvido")).toBeVisible();
+    await expect(page.getByText("Devolvido", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Devolver" })).toHaveCount(0);
   });
 
