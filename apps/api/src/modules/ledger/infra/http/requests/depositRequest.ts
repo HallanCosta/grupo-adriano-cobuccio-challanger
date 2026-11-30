@@ -8,7 +8,7 @@ export const depositRequestSchema = z.object({
     .positive('O valor deve ser maior que zero'),
   method: z.enum(DEPOSIT_METHODS, {
     error:
-      'Informe uma forma de depósito válida (Pix, Boleto ou Cartão de débito)',
+      'Informe uma forma de depósito válida (Pix ou Boleto)',
   }),
 });
 

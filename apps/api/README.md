@@ -16,7 +16,7 @@ As tabelas `accounts`, `transactions` e `ledger_entries` têm um `id` interno (`
 
 No migrate, o sistema abre `EXTERNAL_CASH` com R$ 3.000.000 (300000000 centavos) em uma transação de abertura contra `SYSTEM_EQUITY`. O seed é idempotente.
 
-No cadastro, o usuário recebe uma conta `USER` com saldo 0. O depósito autenticado (`POST /accounts/me/deposits`) transfere centavos de `EXTERNAL_CASH` para essa conta, em partidas dobradas. Se o valor ultrapassar o saldo de `EXTERNAL_CASH`, a API responde 422 e não lança nada. A forma de depósito (`Pix`, `Boleto` ou `Cartão de débito`) entra só como metadado; não há gateway de pagamento.
+No cadastro, o usuário recebe uma conta `USER` com saldo 0. O depósito autenticado (`POST /accounts/me/deposits`) transfere centavos de `EXTERNAL_CASH` para essa conta, em partidas dobradas. Se o valor ultrapassar o saldo de `EXTERNAL_CASH`, a API responde 422 e não lança nada. A forma de depósito (`Pix` ou `Boleto`) entra só como metadado; não há gateway de pagamento.
 
 O cliente deve enviar o header `Idempotency-Key`. Uma retentativa com a mesma chave e o mesmo payload devolve o resultado original, sem um segundo lançamento. A mesma chave com outro payload responde 409.
 
