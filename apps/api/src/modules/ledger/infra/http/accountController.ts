@@ -41,6 +41,10 @@ export type AccountTransactionResponse = {
   method?: string;
   counterpartyName?: string;
   counterpartyAccountNumber?: string;
+  originalType?: string;
+  reversalOf?: string;
+  reversed: boolean;
+  reversible: boolean;
   createdAt: string;
 };
 
@@ -71,6 +75,7 @@ export class AccountController {
           ? movement.metadata.method
           : undefined;
         const counterparty = counterpartyFrom(movement);
+        const originalType = metadataString(movement.metadata, 'originalType');
         return {
           id: movement.transactionPublicId,
           type: movement.type,
@@ -86,6 +91,10 @@ export class AccountController {
                   counterparty.counterpartyAccountNumber,
               }
             : {}),
+          ...(originalType ? { originalType } : {}),
+          ...(movement.reversalOf ? { reversalOf: movement.reversalOf } : {}),
+          reversed: movement.reversed,
+          reversible: isReversibleMovement(movement),
           createdAt: movement.createdAt.toISOString(),
         };
       }),
@@ -142,18 +151,52 @@ const counterpartyFrom = (movement: {
   amount: bigint;
   metadata: Record<string, unknown> | null;
 }): { counterpartyName?: string; counterpartyAccountNumber?: string } => {
-  if (movement.type !== 'TRANSFER') {
-    return {};
+  if (movement.type === 'TRANSFER') {
+    const outgoing = movement.amount < 0n;
+    return {
+      counterpartyName: metadataString(
+        movement.metadata,
+        outgoing ? 'destinationDisplayName' : 'sourceDisplayName',
+      ),
+      counterpartyAccountNumber: metadataString(
+        movement.metadata,
+        outgoing ? 'destinationAccountNumber' : 'sourceAccountNumber',
+      ),
+    };
   }
-  const outgoing = movement.amount < 0n;
-  return {
-    counterpartyName: metadataString(
-      movement.metadata,
-      outgoing ? 'destinationDisplayName' : 'sourceDisplayName',
-    ),
-    counterpartyAccountNumber: metadataString(
-      movement.metadata,
-      outgoing ? 'destinationAccountNumber' : 'sourceAccountNumber',
-    ),
-  };
+  if (movement.type === 'REVERSAL') {
+    // Opposite of the original transfer signs: money returning to the
+    // sender still names the original destination.
+    const returningToSender = movement.amount > 0n;
+    return {
+      counterpartyName: metadataString(
+        movement.metadata,
+        returningToSender ? 'destinationDisplayName' : 'sourceDisplayName',
+      ),
+      counterpartyAccountNumber: metadataString(
+        movement.metadata,
+        returningToSender
+          ? 'destinationAccountNumber'
+          : 'sourceAccountNumber',
+      ),
+    };
+  }
+  return {};
+};
+
+const isReversibleMovement = (movement: {
+  type: string;
+  amount: bigint;
+  reversed: boolean;
+}): boolean => {
+  if (movement.reversed) {
+    return false;
+  }
+  if (movement.type === 'DEPOSIT') {
+    return movement.amount > 0n;
+  }
+  if (movement.type === 'TRANSFER') {
+    return movement.amount > 0n;
+  }
+  return false;
 };

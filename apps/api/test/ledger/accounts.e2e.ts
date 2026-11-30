@@ -140,6 +140,8 @@ describe('accounts (e2e)', () => {
           amount: 10_000,
           balanceAfter: 10_000,
           method: 'Pix',
+          reversed: false,
+          reversible: true,
           createdAt: response.body.createdAt,
         },
       ],
