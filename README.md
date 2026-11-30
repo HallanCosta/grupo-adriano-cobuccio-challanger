@@ -11,6 +11,7 @@ Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`
   - `POST /auth/login` — login; devolve um JWT (página `/login` no web)
   - `GET /auth/me` — usuário autenticado (exige `Authorization: Bearer <token>`)
   - `GET /accounts/me` — saldo, número da conta (`NNNNNNNN-D`) e as 6 movimentações mais recentes da conta autenticada
+  - `GET /accounts/me/transactions` — extrato paginado da conta autenticada (query `cursor` e `limit`; `nextCursor` para a próxima página)
   - `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
   - `GET /accounts/lookup?accountNumber=` — consulta o destinatário de uma transferência (nome completo)
   - `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos)
@@ -40,7 +41,8 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Web      | http://localhost:3000         |
 | Cadastro | http://localhost:3000/cadastro |
 | Login    | http://localhost:3000/login    |
-| Carteira | http://localhost:3000/carteira (saldo, movimentações, depósito, transferência e devolução em tempo real; exige login) |
+| Carteira | http://localhost:3000/carteira (saldo, as 6 movimentações mais recentes, depósito, transferência, devolução e extrato em tempo real; exige login) |
+| Extrato  | http://localhost:3000/carteira/extrato (histórico completo com rolagem infinita; exige login) |
 | API      | http://localhost:3001         |
 | Health   | http://localhost:3001/health  |
 | Metrics  | http://localhost:3001/metrics |
@@ -63,7 +65,7 @@ pnpm install
 pnpm test            # unitários
 pnpm test:e2e        # API (Vitest) + web (Playwright)
 pnpm test:e2e:api    # integração da API com o Postgres (banco separado, <POSTGRES_DB>_test)
-pnpm test:e2e:web    # Playwright em /cadastro, /login e /carteira (incluindo atualização em tempo real), contra o Compose (http://localhost:3000)
+pnpm test:e2e:web    # Playwright em /cadastro, /login, /carteira e /carteira/extrato, contra o Compose (http://localhost:3000)
 ```
 
 Na primeira execução do e2e web, instale o Chromium do Playwright:
