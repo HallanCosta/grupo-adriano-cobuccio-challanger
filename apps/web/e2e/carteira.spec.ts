@@ -102,6 +102,8 @@ test.describe("account home (/carteira)", () => {
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(accountMenu).toBeFocused();
     await expect(page.getByRole("button", { name: "Transferir" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Depositar" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Extrato" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Receber" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Enviar" })).toHaveCount(0);
     await expect(page.getByText("Ver extrato completo")).toBeVisible();

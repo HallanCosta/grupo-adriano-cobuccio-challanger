@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownToLine, ArrowLeftRight, Eye, EyeOff } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, Eye, EyeOff, ReceiptText } from "lucide-react";
 import { AlertBanner } from "@/components/molecules/alertBanner";
 import { QuickActionButton } from "@/components/molecules/quickActionButton";
 import { formatBrlFromCents } from "@/lib/money";
@@ -26,13 +26,20 @@ export const AccountBalanceCard = ({
       aria-labelledby="saldo-heading"
       className="rounded-2xl border border-navy-card-border bg-navy-card p-5 shadow-[0_30px_80px_rgba(0,0,0,0.25)] backdrop-blur-[8px] sm:p-6"
     >
-      <div className="flex items-start justify-between gap-3">
-        <h2
-          id="saldo-heading"
-          className="text-sm font-medium text-navy-muted"
+      <h2 id="saldo-heading" className="text-sm font-medium text-navy-muted">
+        Saldo disponível
+      </h2>
+
+      <div className="mt-2 flex items-center gap-2">
+        <p
+          data-testid="account-balance"
+          className={[
+            "text-4xl font-semibold tracking-tight tabular-nums",
+            hidden || !isNegative ? "text-white" : "text-danger",
+          ].join(" ")}
         >
-          Saldo disponível
-        </h2>
+          {hidden ? "••••••" : formatted}
+        </p>
         <button
           type="button"
           onClick={onToggleHidden}
@@ -55,16 +62,6 @@ export const AccountBalanceCard = ({
           )}
         </button>
       </div>
-
-      <p
-        data-testid="account-balance"
-        className={[
-          "mt-2 text-4xl font-semibold tracking-tight tabular-nums",
-          hidden ? "tracking-[0.2em] text-white" : isNegative ? "text-danger" : "text-white",
-        ].join(" ")}
-      >
-        {hidden ? "••••••" : formatted}
-      </p>
 
       {isNegative && !hidden ? (
         <div className="mt-4">
@@ -92,6 +89,17 @@ export const AccountBalanceCard = ({
           onClick={onDeposit}
           icon={
             <ArrowDownToLine
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-5 stroke-current"
+            />
+          }
+        />
+        <QuickActionButton
+          label="Extrato"
+          disabled
+          icon={
+            <ReceiptText
               aria-hidden="true"
               strokeWidth={1.7}
               className="size-5 stroke-current"
