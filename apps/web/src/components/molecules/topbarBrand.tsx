@@ -1,12 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 
-/** Compact brand used in the signed-in top bar. Links back to /carteira. */
-export const TopbarBrand = () => (
-  <Link
-    href="/carteira"
-    className="flex items-center gap-2.5 text-white no-underline"
-  >
+type TopbarBrandProps = {
+  /** When set, the brand is a link. Omit it on signed-out pages so it does not point at /carteira. */
+  href?: string;
+};
+
+const BrandMark = () => (
+  <>
     <Image
       src="/logo.svg"
       alt=""
@@ -24,5 +25,23 @@ export const TopbarBrand = () => (
         Adriano Cobuccio
       </strong>
     </div>
-  </Link>
+  </>
 );
+
+const brandClassName = "flex items-center gap-2.5 text-white no-underline";
+
+export const TopbarBrand = ({ href }: TopbarBrandProps) => {
+  if (href) {
+    return (
+      <Link href={href} className={brandClassName}>
+        <BrandMark />
+      </Link>
+    );
+  }
+
+  return (
+    <div className={brandClassName}>
+      <BrandMark />
+    </div>
+  );
+};

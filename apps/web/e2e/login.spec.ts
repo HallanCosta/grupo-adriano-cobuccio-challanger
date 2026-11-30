@@ -53,6 +53,21 @@ test.describe("login page", () => {
     await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
   });
 
+  test("shows the brand header without the signed-in navigation", async ({
+    page,
+  }) => {
+    const header = page.locator("header").first();
+    await expect(header.getByText("GRUPO")).toBeVisible();
+    await expect(header.getByText("Adriano Cobuccio")).toBeVisible();
+    await expect(header.getByRole("link")).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Principal" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole("link", { name: "Início" })).toHaveCount(0);
+    await expect(page.getByText("Extrato")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sair" })).toHaveCount(0);
+  });
+
   test("signs in and lands on the protected account page", async ({ page }) => {
     await fillLoginForm(page, { email, password: PASSWORD });
     await submitLogin(page);
