@@ -1,5 +1,7 @@
 # Carteira financeira — Grupo Adriano Cobuccio
 
+![Home da carteira com saldo de R$ 36.653,66, as 6 movimentações mais recentes e um aviso em tempo real de que Maria Silva devolveu um valor](docs/assets/carteira.png)
+
 Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**.
 
 ## Stack
