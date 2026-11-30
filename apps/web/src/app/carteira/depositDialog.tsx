@@ -8,14 +8,10 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/atoms/button";
-import {
-  CheckCircleIcon,
-  CloseIcon,
-} from "@/components/atoms/accountIcons";
+import { CircleAlert, CircleCheck, X } from "lucide-react";
 import { AlertBanner } from "@/components/molecules/alertBanner";
 import { DepositAmountField } from "@/components/molecules/depositAmountField";
 import { DepositMethodChips } from "@/components/molecules/depositMethodChips";
-import { ErrorIcon } from "@/components/atoms/errorIcon";
 import type { DepositMethod } from "@/lib/accountTypes";
 import {
   formatBrlFromCents,
@@ -132,7 +128,11 @@ const DepositDialogContent = ({
           disabled={pending}
           className="absolute top-4 right-4 grid size-8 cursor-pointer place-items-center rounded-full text-navy-muted hover:bg-white/5 hover:text-white disabled:cursor-not-allowed"
         >
-          <CloseIcon className="size-4 stroke-current" />
+          <X
+            aria-hidden="true"
+            strokeWidth={1.7}
+            className="size-4 stroke-current"
+          />
         </button>
 
         <h2 id="deposit-title" className="pr-8 text-lg font-semibold text-white">
@@ -182,7 +182,11 @@ const DepositDialogContent = ({
             <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
             {state.status === "error" ? (
               <p role="alert" className="flex items-start gap-1.5 text-xs text-danger">
-                <ErrorIcon className="mt-0.5 size-3.5 shrink-0 stroke-danger" />
+                <CircleAlert
+                  aria-hidden="true"
+                  strokeWidth={1.7}
+                  className="mt-0.5 size-3.5 shrink-0 stroke-danger"
+                />
                 <span>{state.message}</span>
               </p>
             ) : null}
@@ -219,7 +223,11 @@ const DepositDialogContent = ({
         {step === "success" && state.status === "success" ? (
           <div className="mt-4 space-y-4">
             <div className="flex flex-col items-center text-center">
-              <CheckCircleIcon className="size-12 stroke-ok" />
+              <CircleCheck
+                aria-hidden="true"
+                strokeWidth={1.7}
+                className="size-12 stroke-ok"
+              />
               <p className="mt-3 text-3xl font-semibold text-ok tabular-nums">
                 {formatBrlFromCents(state.deposit.amount)}
               </p>

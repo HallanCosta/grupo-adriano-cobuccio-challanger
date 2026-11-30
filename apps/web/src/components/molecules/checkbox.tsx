@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { Check } from "lucide-react";
 
 export type CheckboxProps = Omit<ComponentProps<"input">, "type"> & {
   label: ReactNode;
@@ -17,17 +18,11 @@ export const Checkbox = ({ label, className, ...inputProps }: CheckboxProps) => 
           .filter(Boolean)
           .join(" ")}
       />
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+      <Check
         aria-hidden="true"
+        strokeWidth={2.75}
         className="pointer-events-none absolute size-3 stroke-gold-foreground opacity-0 peer-checked:opacity-100"
-      >
-        <path d="M5 12.5l4.5 4.5L19 7.5" />
-      </svg>
+      />
     </span>
     {label}
   </label>

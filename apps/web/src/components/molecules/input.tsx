@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { ErrorIcon } from "@/components/atoms/errorIcon";
+import { CircleAlert } from "lucide-react";
 
 export type InputProps = Omit<
   ComponentProps<"input">,
@@ -62,7 +62,11 @@ export const Input = ({
           role="alert"
           className="mt-1 flex items-center gap-1.5 text-xs text-danger"
         >
-          <ErrorIcon className="size-3.5 shrink-0 stroke-danger" />
+          <CircleAlert
+            aria-hidden="true"
+            strokeWidth={1.7}
+            className="size-3.5 shrink-0 stroke-danger"
+          />
           <span>{error}</span>
         </p>
       ) : null}

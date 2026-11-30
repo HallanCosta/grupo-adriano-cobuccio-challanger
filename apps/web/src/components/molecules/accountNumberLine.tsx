@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CopyIcon } from "@/components/atoms/accountIcons";
+import { Copy } from "lucide-react";
 
 type AccountNumberLineProps = {
   accountNumber: string;
@@ -41,7 +41,11 @@ export const AccountNumberLine = ({
         aria-label="Copiar número da conta"
         className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-navy-muted hover:bg-white/5 hover:text-gold focus-visible:outline-none"
       >
-        <CopyIcon className="size-3.5 stroke-current" />
+        <Copy
+          aria-hidden="true"
+          strokeWidth={1.7}
+          className="size-3.5 stroke-current"
+        />
       </button>
       {copied ? (
         <span role="status" className="text-xs text-ok">

@@ -2,13 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { ErrorIcon } from "@/components/atoms/errorIcon";
-import {
-  EmailIcon,
-  EyeIcon,
-  EyeOffIcon,
-  LockIcon,
-} from "@/components/atoms/fieldIcons";
+import { CircleAlert, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { Checkbox } from "@/components/molecules/checkbox";
 import { Input } from "@/components/molecules/input";
@@ -40,7 +34,11 @@ export const LoginForm = () => {
             role="alert"
             className="flex items-center gap-1.5 text-xs text-danger"
           >
-            <ErrorIcon className="size-3.5 shrink-0 stroke-danger" />
+            <CircleAlert
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-3.5 shrink-0 stroke-danger"
+            />
             <span>{state.message}</span>
           </p>
         ) : null}
@@ -49,7 +47,13 @@ export const LoginForm = () => {
           id="email"
           name="email"
           label="E-mail"
-          icon={<EmailIcon className={iconClassName} />}
+          icon={
+            <Mail
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className={iconClassName}
+            />
+          }
           type="email"
           autoComplete="email"
           placeholder="voce@email.com"
@@ -62,7 +66,13 @@ export const LoginForm = () => {
           id="password"
           name="password"
           label="Senha"
-          icon={<LockIcon className={iconClassName} />}
+          icon={
+            <Lock
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className={iconClassName}
+            />
+          }
           type={showPassword ? "text" : "password"}
           autoComplete="current-password"
           required
@@ -76,9 +86,17 @@ export const LoginForm = () => {
               className="group grid shrink-0 cursor-pointer place-items-center rounded-md p-0.5 focus-visible:outline-none"
             >
               {showPassword ? (
-                <EyeOffIcon className={toggleIconClassName} />
+                <EyeOff
+                  aria-hidden="true"
+                  strokeWidth={1.7}
+                  className={toggleIconClassName}
+                />
               ) : (
-                <EyeIcon className={toggleIconClassName} />
+                <Eye
+                  aria-hidden="true"
+                  strokeWidth={1.7}
+                  className={toggleIconClassName}
+                />
               )}
             </button>
           }

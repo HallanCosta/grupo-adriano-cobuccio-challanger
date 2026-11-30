@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { WarningIcon } from "@/components/atoms/accountIcons";
+import { TriangleAlert } from "lucide-react";
 
 type AlertBannerProps = {
   tone: "warn" | "info";
@@ -16,7 +16,11 @@ export const AlertBanner = ({ tone, children }: AlertBannerProps) => (
     role="status"
     className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs leading-relaxed ${toneClassName[tone]}`}
   >
-    <WarningIcon className="mt-0.5 size-4 shrink-0 stroke-current" />
+    <TriangleAlert
+      aria-hidden="true"
+      strokeWidth={1.7}
+      className="mt-0.5 size-4 shrink-0 stroke-current"
+    />
     <div>{children}</div>
   </div>
 );
