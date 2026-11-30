@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/atoms/button";
-import { ErrorIcon } from "@/components/atoms/errorIcon";
-import { EmailIcon, LockIcon, UserIcon } from "@/components/atoms/fieldIcons";
+import { CircleAlert, Lock, Mail, User } from "lucide-react";
 import { Input } from "@/components/molecules/input";
 import { registerUser } from "./actions";
 import { initialRegisterState } from "./registerState";
@@ -48,7 +47,11 @@ export const RegisterForm = () => {
             role="alert"
             className="flex items-center gap-1.5 text-xs text-danger"
           >
-            <ErrorIcon className="size-3.5 shrink-0 stroke-danger" />
+            <CircleAlert
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className="size-3.5 shrink-0 stroke-danger"
+            />
             <span>{state.message}</span>
           </p>
         ) : null}
@@ -57,7 +60,13 @@ export const RegisterForm = () => {
           id="name"
           name="name"
           label="Nome"
-          icon={<UserIcon className={iconClassName} />}
+          icon={
+            <User
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className={iconClassName}
+            />
+          }
           autoComplete="name"
           placeholder="Seu nome"
           defaultValue={values.name}
@@ -70,7 +79,13 @@ export const RegisterForm = () => {
           id="email"
           name="email"
           label="E-mail"
-          icon={<EmailIcon className={iconClassName} />}
+          icon={
+            <Mail
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className={iconClassName}
+            />
+          }
           type="email"
           autoComplete="email"
           placeholder="voce@email.com"
@@ -83,7 +98,13 @@ export const RegisterForm = () => {
           id="password"
           name="password"
           label="Senha"
-          icon={<LockIcon className={iconClassName} />}
+          icon={
+            <Lock
+              aria-hidden="true"
+              strokeWidth={1.7}
+              className={iconClassName}
+            />
+          }
           type="password"
           autoComplete="new-password"
           required

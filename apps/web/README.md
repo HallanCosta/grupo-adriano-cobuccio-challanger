@@ -8,7 +8,7 @@ Os componentes compartilhados ficam em `src/components` e seguem Atomic Design. 
 
 ```
 src/components/
-  atoms/       # menores peças, sem composição: button, errorIcon, fieldIcons, accountIcons, decorativeBackground
+  atoms/       # menores peças, sem composição: button, decorativeBackground (ícones vêm do lucide-react)
   molecules/   # átomos combinados: input, checkbox, topbarBrand, topbarFrame, authCardHeader, quickActionButton, accountNumberLine, deposit fields
   organisms/   # blocos maiores: publicTopbar, accountTopbar, accountBalanceCard, recentMovements
   templates/   # molduras de página que recebem o conteúdo por `children`: authShell, accountShell
