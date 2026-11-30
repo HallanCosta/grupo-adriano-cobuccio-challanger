@@ -43,6 +43,13 @@
       "when": 1796066705599,
       "tag": "0005_transfer_transaction_type",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796073056454,
+      "tag": "0006_reversal_transaction_type",
+      "breakpoints": true
     }
   ]
 }

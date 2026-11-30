@@ -183,6 +183,7 @@ class FakeLedgerRepository extends LedgerRepository {
       publicId,
       type: input.type,
       metadata: input.metadata ?? null,
+      reversalOf: input.reversalOf ?? null,
       entries,
       createdAt: now,
     };
@@ -197,6 +198,14 @@ class FakeLedgerRepository extends LedgerRepository {
     return (
       this.store(tx).transactions.find((item) => item.publicId === publicId) ??
       null
+    );
+  }
+
+  async findReversalOf(originalPublicId: string, tx?: TransactionContext) {
+    return (
+      this.store(tx).transactions.find(
+        (item) => item.reversalOf === originalPublicId,
+      ) ?? null
     );
   }
 
@@ -220,6 +229,10 @@ class FakeLedgerRepository extends LedgerRepository {
         amount: entry.amount,
         balanceAfter: entry.balanceAfter,
         createdAt: transaction.createdAt,
+        reversalOf: transaction.reversalOf,
+        reversed: this.store(tx).transactions.some(
+          (item) => item.reversalOf === transaction.publicId,
+        ),
       });
       if (movements.length === limit) {
         break;
