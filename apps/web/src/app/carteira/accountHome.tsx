@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { AccountNumberLine } from "@/components/molecules/accountNumberLine";
+import { AccountUserMenu } from "@/components/molecules/accountUserMenu";
 import { AccountBalanceCard } from "@/components/organisms/accountBalanceCard";
 import { RecentMovements } from "@/components/organisms/recentMovements";
 import type { AccountOverview } from "@/lib/accountTypes";
@@ -27,9 +28,14 @@ const getHideBalanceServerSnapshot = () => false;
 type AccountHomeProps = {
   firstName: string;
   account: AccountOverview;
+  logoutAction: () => Promise<void>;
 };
 
-export const AccountHome = ({ firstName, account }: AccountHomeProps) => {
+export const AccountHome = ({
+  firstName,
+  account,
+  logoutAction,
+}: AccountHomeProps) => {
   const hidden = useSyncExternalStore(
     subscribeHideBalance,
     getHideBalanceSnapshot,
@@ -54,7 +60,10 @@ export const AccountHome = ({ firstName, account }: AccountHomeProps) => {
   return (
     <main className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-6 px-4 py-6 sm:py-8">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Olá, {firstName}</h1>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="text-2xl font-semibold text-white">Olá, {firstName}</h1>
+          <AccountUserMenu firstName={firstName} logoutAction={logoutAction} />
+        </div>
         <p className="mt-1 text-sm text-navy-muted">
           Veja seu saldo e suas últimas movimentações.
         </p>
