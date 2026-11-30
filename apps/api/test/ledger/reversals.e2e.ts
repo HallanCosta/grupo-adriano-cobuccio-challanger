@@ -126,6 +126,10 @@ describe('reversals (e2e)', () => {
         amount: -10_000,
         balanceAfter: 0,
         method: 'Pix',
+        originalType: 'DEPOSIT',
+        reversalOf: deposited.body.id,
+        reversed: false,
+        reversible: false,
       }),
     );
     expect(account.body.transactions[1]).toEqual(
@@ -133,6 +137,8 @@ describe('reversals (e2e)', () => {
         id: deposited.body.id,
         type: 'DEPOSIT',
         amount: 10_000,
+        reversed: true,
+        reversible: false,
       }),
     );
   });
@@ -175,6 +181,23 @@ describe('reversals (e2e)', () => {
       'trf-1',
     ).expect(201);
 
+    const beforeSender = await getAccount(sender.token).expect(200);
+    expect(beforeSender.body.transactions[0]).toEqual(
+      expect.objectContaining({
+        id: sent.body.id,
+        type: 'TRANSFER',
+        reversible: false,
+      }),
+    );
+    const beforeRecipient = await getAccount(recipient.token).expect(200);
+    expect(beforeRecipient.body.transactions[0]).toEqual(
+      expect.objectContaining({
+        id: sent.body.id,
+        type: 'TRANSFER',
+        reversible: true,
+      }),
+    );
+
     const response = await reverse(
       recipient.token,
       sent.body.id,
@@ -203,14 +226,19 @@ describe('reversals (e2e)', () => {
         id: response.body.id,
         type: 'REVERSAL',
         amount: 2_500,
-        balanceAfter: 10_000,
+        originalType: 'TRANSFER',
+        reversalOf: sent.body.id,
+        counterpartyName: 'Maria Silva',
+        counterpartyAccountNumber: recipient.accountNumber,
+        reversible: false,
       }),
     );
     expect(senderAccount.body.transactions[1]).toEqual(
       expect.objectContaining({
         id: sent.body.id,
         type: 'TRANSFER',
-        amount: -2_500,
+        reversed: true,
+        reversible: false,
       }),
     );
 
@@ -221,7 +249,12 @@ describe('reversals (e2e)', () => {
         id: response.body.id,
         type: 'REVERSAL',
         amount: -2_500,
-        balanceAfter: 0,
+        originalType: 'TRANSFER',
+        reversalOf: sent.body.id,
+        counterpartyName: 'Hállan Costa',
+        counterpartyAccountNumber: sender.accountNumber,
+        reversed: false,
+        reversible: false,
       }),
     );
     expect(recipientAccount.body.transactions[1]).toEqual(
@@ -229,6 +262,8 @@ describe('reversals (e2e)', () => {
         id: sent.body.id,
         type: 'TRANSFER',
         amount: 2_500,
+        reversed: true,
+        reversible: false,
       }),
     );
   });
