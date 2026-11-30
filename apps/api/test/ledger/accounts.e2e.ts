@@ -178,7 +178,7 @@ describe('accounts (e2e)', () => {
     await deposit(token, { amount: 25, method: 'Boleto' }, 'd2').expect(201);
     const third = await deposit(
       token,
-      { amount: 10, method: 'Cartão de débito' },
+      { amount: 10, method: 'Pix' },
       'd3',
     ).expect(201);
 
@@ -196,7 +196,7 @@ describe('accounts (e2e)', () => {
         }),
       ),
     ).toEqual([
-      { amount: 10, balanceAfter: 85, method: 'Cartão de débito' },
+      { amount: 10, balanceAfter: 85, method: 'Pix' },
       { amount: 25, balanceAfter: 75, method: 'Boleto' },
       { amount: 50, balanceAfter: 50, method: 'Pix' },
     ]);
@@ -491,7 +491,7 @@ describe('accounts (e2e)', () => {
         {
           field: 'method',
           message:
-            'Informe uma forma de depósito válida (Pix, Boleto ou Cartão de débito)',
+            'Informe uma forma de depósito válida (Pix ou Boleto)',
         },
       ]),
     );
@@ -506,6 +506,26 @@ describe('accounts (e2e)', () => {
         {
           field: 'idempotencyKey',
           message: 'Informe a chave de idempotência',
+        },
+      ]),
+    );
+  });
+
+  it('returns 400 when the method is Cartão de débito', async () => {
+    const { token } = await registerAndSignIn();
+
+    const response = await deposit(
+      token,
+      { amount: 100, method: 'Cartão de débito' },
+      'debit-card-removed',
+    ).expect(400);
+
+    expect(response.body.code).toBe('VALIDATION_FAILED');
+    expect(response.body.errors).toEqual(
+      expect.arrayContaining([
+        {
+          field: 'method',
+          message: 'Informe uma forma de depósito válida (Pix ou Boleto)',
         },
       ]),
     );
