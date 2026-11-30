@@ -40,6 +40,6 @@ A URL base padrão é `http://localhost:3000`. Para apontar para outro host:
 PLAYWRIGHT_BASE_URL=http://localhost:3000 pnpm test:e2e:web
 ```
 
-Os testes cobrem o cadastro (`/cadastro`), o login (`/login`) e a home da carteira (`/carteira`: saldo, número da conta com cópia, menu da conta com Sair, Transferir desabilitado, ocultar/mostrar, depósito com Server Action (Pix ou Boleto) e chave de idempotência).
+Os testes cobrem o cadastro (`/cadastro`), o login (`/login`) e a home da carteira (`/carteira`: saldo, número da conta com cópia, menu da conta com Sair, Transferir e Extrato desabilitados, ocultar/mostrar, depósito com Server Action (Pix ou Boleto) e chave de idempotência).
 A URL da API usada para criar usuários de teste pode ser trocada com
 `PLAYWRIGHT_API_URL` (padrão `http://localhost:3001`).
