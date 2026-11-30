@@ -19,6 +19,9 @@
   --gold-dark: #d99e2e;
   --gold-foreground: #0a1a30;
   --danger: #ff3b3b;
+  --ok: #3ddc97;
+  --warn: #ffb020;
+  --info: #4ea1ff;
 }
 
 @theme inline {
@@ -40,6 +43,9 @@
   --color-gold-dark: var(--gold-dark);
   --color-gold-foreground: var(--gold-foreground);
   --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

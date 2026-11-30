@@ -8,11 +8,11 @@ Os componentes compartilhados ficam em `src/components` e seguem Atomic Design. 
 
 ```
 src/components/
-  atoms/       # menores peças, sem composição: button, errorIcon, fieldIcons, decorativeBackground
-  molecules/   # átomos combinados: input (label + ícone + campo + erro), checkbox, brandHeader, authCardHeader
-  organisms/   # blocos maiores e reutilizáveis (vazio por enquanto; criar quando algo for reutilizado)
-  templates/   # molduras de página que recebem o conteúdo por `children`: authShell
-src/app/       # páginas (rotas) e componentes específicos de cada rota (ex.: `login/loginForm.tsx`)
+  atoms/       # menores peças, sem composição: button, errorIcon, fieldIcons, accountIcons, decorativeBackground
+  molecules/   # átomos combinados: input, checkbox, brandHeader, authCardHeader, quickActionButton, deposit fields
+  organisms/   # blocos maiores: accountTopbar, accountBalanceCard, recentMovements
+  templates/   # molduras de página que recebem o conteúdo por `children`: authShell, accountShell
+src/app/       # páginas (rotas) e componentes específicos de cada rota (ex.: `login/loginForm.tsx`, `carteira/depositDialog.tsx`)
 ```
 
 Regras de importação (uma camada nunca importa uma acima dela):
@@ -40,6 +40,6 @@ A URL base padrão é `http://localhost:3000`. Para apontar para outro host:
 PLAYWRIGHT_BASE_URL=http://localhost:3000 pnpm test:e2e:web
 ```
 
-Os testes cobrem o cadastro (`/cadastro`) e o login (`/login`, `/carteira`).
+Os testes cobrem o cadastro (`/cadastro`), o login (`/login`) e a home da carteira (`/carteira`: saldo, ocultar/mostrar, depósito com Server Action (Pix ou Boleto) e chave de idempotência).
 A URL da API usada para criar usuários de teste pode ser trocada com
 `PLAYWRIGHT_API_URL` (padrão `http://localhost:3001`).
