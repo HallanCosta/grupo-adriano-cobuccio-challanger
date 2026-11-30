@@ -37,6 +37,22 @@ test.describe("registration page", () => {
     ).toBeVisible();
   });
 
+  test("shows the brand header without the signed-in navigation", async ({
+    page,
+  }) => {
+    const header = page.locator("header").first();
+    await expect(header.getByText("GRUPO")).toBeVisible();
+    await expect(header.getByText("Adriano Cobuccio")).toBeVisible();
+    await expect(header.getByRole("link")).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Principal" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole("link", { name: "Início" })).toHaveCount(0);
+    await expect(page.getByText("Extrato")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sair" })).toHaveCount(0);
+  });
+
+
   test("creates an account and shows the success state", async ({ page }) => {
     const name = "Maria Silva";
     const email = uniqueEmail();
