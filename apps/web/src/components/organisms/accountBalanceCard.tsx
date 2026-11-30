@@ -99,7 +99,7 @@ export const AccountBalanceCard = ({
         />
         <QuickActionButton
           label="Extrato"
-          disabled
+          href="/carteira/extrato"
           icon={
             <ReceiptText
               aria-hidden="true"

@@ -341,10 +341,11 @@ test.describe("account home (/carteira)", () => {
     await expect(accountMenu).toBeFocused();
     await expect(page.getByRole("button", { name: "Transferir" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Depositar" })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Extrato" })).toBeDisabled();
+    await expect(page.getByRole("link", { name: "Extrato", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Receber" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Enviar" })).toHaveCount(0);
-    await expect(page.getByText("Ver extrato completo")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver extrato completo" })).toBeVisible();
+    await expect(page.getByText("Mostrando as 6 mais recentes")).toBeVisible();
     await expect(page.getByText("Modo demonstração")).toHaveCount(0);
   });
 

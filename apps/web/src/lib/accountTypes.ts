@@ -27,6 +27,11 @@ export type AccountOverview = {
   transactions: AccountTransaction[];
 };
 
+export type AccountTransactionsPage = {
+  transactions: AccountTransaction[];
+  nextCursor: string | null;
+};
+
 export const movementTitle = (transaction: AccountTransaction): string => {
   if (transaction.type === "DEPOSIT") {
     return transaction.method
