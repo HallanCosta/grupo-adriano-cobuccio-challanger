@@ -73,6 +73,12 @@ describe('transfers (e2e)', () => {
       .set('Idempotency-Key', key)
       .send({ amount, method: 'Pix' });
 
+  const lookup = (token: string, accountNumber: string) =>
+    request(app.getHttpServer())
+      .get('/accounts/lookup')
+      .query({ accountNumber })
+      .set(auth(token));
+
   const transfer = (
     token: string,
     body: object,
@@ -86,6 +92,36 @@ describe('transfers (e2e)', () => {
 
   const getAccount = (token: string) =>
     request(app.getHttpServer()).get('/accounts/me').set(auth(token));
+
+  it('looks up a recipient by account number and returns a display name', async () => {
+    const sender = await registerAndSignIn('Hállan Costa', 'hallan@example.com');
+    const recipient = await registerAndSignIn(
+      'Maria Silva',
+      'maria@example.com',
+    );
+
+    const response = await lookup(sender.token, recipient.accountNumber).expect(
+      200,
+    );
+
+    expect(response.body).toEqual({
+      accountNumber: recipient.accountNumber,
+      displayName: 'Maria Silva',
+    });
+  });
+
+  it('rejects a lookup of the sender account, an unknown number, and a bad check digit', async () => {
+    const sender = await registerAndSignIn('Hállan Costa', 'hallan@example.com');
+
+    const self = await lookup(sender.token, sender.accountNumber).expect(422);
+    expect(self.body.code).toBe('SELF_TRANSFER');
+
+    const unknown = await lookup(sender.token, unusedAccountNumber).expect(404);
+    expect(unknown.body.code).toBe('ACCOUNT_NOT_FOUND');
+
+    const invalid = await lookup(sender.token, '10000000-0').expect(400);
+    expect(invalid.body.code).toBe('VALIDATION_FAILED');
+  });
 
   it('transfers cents between two user accounts and lists the movement on both sides', async () => {
     const sender = await registerAndSignIn('Hállan Costa', 'hallan@example.com');

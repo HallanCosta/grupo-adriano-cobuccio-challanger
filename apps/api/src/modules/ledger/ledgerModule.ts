@@ -3,6 +3,7 @@ import { MetricsModule } from '@/metrics/metricsModule.js';
 import { DepositFunds } from './application/commands/depositFunds.js';
 import { TransferFunds } from './application/commands/transferFunds.js';
 import { GetAccount } from './application/queries/getAccount.js';
+import { LookupRecipient } from './application/queries/lookupRecipient.js';
 import { AccountRepository } from './domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from './domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from './domain/ports/ledgerRepository.js';
@@ -21,6 +22,7 @@ import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDir
     DepositFunds,
     TransferFunds,
     GetAccount,
+    LookupRecipient,
     { provide: AccountRepository, useClass: DrizzleAccountRepository },
     { provide: LedgerRepository, useClass: DrizzleLedgerRepository },
     {
