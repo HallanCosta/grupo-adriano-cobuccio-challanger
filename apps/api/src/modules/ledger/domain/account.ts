@@ -5,5 +5,6 @@ export type Account = {
   /** `null` for system accounts such as EXTERNAL_CASH and SYSTEM_EQUITY. */
   userId: string | null;
   type: AccountType;
+  accountNumber: string;
   createdAt: Date;
 };

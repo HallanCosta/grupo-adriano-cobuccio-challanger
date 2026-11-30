@@ -292,12 +292,14 @@ describe('DepositFunds', () => {
       publicId: `acc_${randomUUIDv7()}`,
       userId: null,
       type: AccountType.EXTERNAL_CASH,
+      accountNumber: '10000000-8',
       createdAt: new Date(),
     };
     account = {
       publicId: `acc_${randomUUIDv7()}`,
       userId,
       type: AccountType.USER,
+      accountNumber: '10000001-7',
       createdAt: new Date(),
     };
     db.accounts.push(cash, account);

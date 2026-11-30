@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { TransactionContext } from '@/shared/application/ports/unitOfWork.js';
 import {
   type Database,
@@ -14,6 +14,7 @@ import {
   ledgerEntries,
 } from '@/shared/infra/database/schema.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
+import { formatAccountNumber } from '@/modules/ledger/domain/accountNumber.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
@@ -26,8 +27,30 @@ const toAccount = (row: AccountRow): Account => ({
   publicId: row.publicId,
   userId: row.userId,
   type: row.type,
+  accountNumber: row.accountNumber,
   createdAt: row.createdAt,
 });
+
+const allocateAccountNumber = async (
+  tx: DatabaseTransaction,
+): Promise<string> => {
+  const result = await tx.execute(
+    sql`select nextval('account_number_seq')::text as serial`,
+  );
+  const row = nextvalRow(result);
+  return formatAccountNumber(BigInt(row.serial));
+};
+
+const nextvalRow = (result: unknown): { serial: string } => {
+  const rows = Array.isArray(result)
+    ? result
+    : (result as { rows?: unknown[] }).rows;
+  const row = rows?.[0] as { serial?: string } | undefined;
+  if (!row?.serial) {
+    throw new Error('Failed to allocate an account number');
+  }
+  return { serial: row.serial };
+};
 
 @Injectable()
 export class DrizzleAccountRepository extends AccountRepository {
@@ -45,6 +68,7 @@ export class DrizzleAccountRepository extends AccountRepository {
         publicId: generatePublicId(PublicIdPrefix.account),
         userId,
         type: AccountType.USER,
+        accountNumber: await allocateAccountNumber(toDatabaseTransaction(tx)),
       })
       .returning();
     const account = rows[0];
@@ -74,6 +98,7 @@ export class DrizzleAccountRepository extends AccountRepository {
           publicId: generatePublicId(PublicIdPrefix.account),
           userId: null,
           type,
+          accountNumber: await allocateAccountNumber(toDatabaseTransaction(tx)),
         })
         .returning();
       const account = rows[0];

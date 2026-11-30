@@ -70,6 +70,7 @@ describe('GetAccount', () => {
     publicId: `acc_${randomUUIDv7()}`,
     userId,
     type: AccountType.USER,
+    accountNumber: '10000000-8',
     createdAt: new Date(),
   };
   let accounts: FakeAccountRepository;
@@ -89,6 +90,7 @@ describe('GetAccount', () => {
 
     expect(result).toEqual({
       accountPublicId: account.publicId,
+      accountNumber: '10000000-8',
       balance: 0n,
       movements: [],
     });
@@ -110,6 +112,7 @@ describe('GetAccount', () => {
 
     const result = await getAccount.execute(userId);
 
+    expect(result.accountNumber).toBe('10000000-8');
     expect(result.balance).toBe(700n);
     expect(result.movements).toHaveLength(RECENT_ACCOUNT_TRANSACTIONS_LIMIT);
     expect(

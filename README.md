@@ -10,7 +10,7 @@ Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`
   - `POST /auth/register` — cadastro de usuário (página `/cadastro` no web)
   - `POST /auth/login` — login; devolve um JWT (página `/login` no web)
   - `GET /auth/me` — usuário autenticado (exige `Authorization: Bearer <token>`)
-  - `GET /accounts/me` — saldo e as 6 movimentações mais recentes da conta autenticada
+  - `GET /accounts/me` — saldo, número da conta (`NNNNNNNN-D`) e as 6 movimentações mais recentes da conta autenticada
   - `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
   - `GET /health` — saúde da API e checagem do Postgres
   - `GET /metrics` — métricas Prometheus (`prom-client`)

@@ -5,6 +5,7 @@ import {
   index,
   jsonb,
   pgEnum,
+  pgSequence,
   pgTable,
   text,
   timestamp,
@@ -29,6 +30,13 @@ export const transactionType = pgEnum('transaction_type', [
   'OPENING',
   'DEPOSIT',
 ]);
+
+/** 8-digit bodies for `accounts.account_number` (10_000_000–99_999_999). */
+export const accountNumberSeq = pgSequence('account_number_seq', {
+  startWith: 10_000_000,
+  minValue: 10_000_000,
+  maxValue: 99_999_999,
+});
 
 export const users = pgTable(
   'users',
@@ -63,12 +71,18 @@ export const accounts = pgTable(
       onDelete: 'restrict',
     }),
     type: accountType('type').notNull(),
+    accountNumber: text('account_number').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     unique('accounts_public_id_unique').on(table.publicId),
+    unique('accounts_account_number_unique').on(table.accountNumber),
+    check(
+      'accounts_account_number_format',
+      sql`account_number ~ '^[0-9]{8}-[0-9]$'`,
+    ),
     // One account per user. NULLs (system accounts) don't collide.
     unique('accounts_user_id_unique').on(table.userId),
     // At most one system account of each type (EXTERNAL_CASH, SYSTEM_EQUITY).

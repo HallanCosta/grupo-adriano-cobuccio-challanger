@@ -44,6 +44,7 @@ export type AccountTransactionResponse = {
 
 export type AccountResponse = {
   accountId: string;
+  accountNumber: string;
   balance: number;
   transactions: AccountTransactionResponse[];
 };
@@ -61,6 +62,7 @@ export class AccountController {
 
     return {
       accountId: account.accountPublicId,
+      accountNumber: account.accountNumber,
       balance: toCentsNumber(account.balance),
       transactions: account.movements.map((movement) => {
         const method = isDepositMethod(movement.metadata?.method)
