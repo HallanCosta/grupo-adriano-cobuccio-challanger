@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { AccountShell } from "@/components/templates/accountShell";
-import { AccountTopbar } from "@/components/organisms/accountTopbar";
 import { getAccount } from "@/lib/account";
 import { getCurrentUser } from "@/lib/currentUser";
 import { firstNameOf } from "@/lib/firstName";
@@ -19,8 +18,11 @@ export const CarteiraContent = async () => {
 
   return (
     <AccountShell>
-      <AccountTopbar firstName={firstName} logoutAction={logout} />
-      <AccountHome firstName={firstName} account={account} />
+      <AccountHome
+        firstName={firstName}
+        account={account}
+        logoutAction={logout}
+      />
     </AccountShell>
   );
 };

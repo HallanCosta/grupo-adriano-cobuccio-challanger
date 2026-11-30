@@ -181,7 +181,8 @@ test.describe("login page", () => {
     await submitLogin(page);
     await page.waitForURL("**/carteira");
 
-    await page.getByRole("button", { name: "Sair" }).click();
+    await page.getByRole("button", { name: "Menu da conta" }).click();
+    await page.getByRole("menuitem", { name: "Sair" }).click();
 
     await page.waitForURL("**/login");
     expect(await sessionCookie(page)).toBeUndefined();

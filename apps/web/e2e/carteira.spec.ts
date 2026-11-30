@@ -85,6 +85,22 @@ test.describe("account home (/carteira)", () => {
 
     await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
     await expect(page.getByText("Nenhuma movimentação encontrada.")).toBeVisible();
+    await expect(page.locator("header")).toHaveCount(0);
+    await expect(page.getByRole("banner")).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Principal" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole("link", { name: "Início" })).toHaveCount(0);
+    const accountMenu = page.getByRole("button", { name: "Menu da conta" });
+    await expect(accountMenu).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sair" })).toHaveCount(0);
+    await accountMenu.click();
+    await expect(accountMenu).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Sair" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(accountMenu).toBeFocused();
     await expect(page.getByRole("button", { name: "Transferir" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Receber" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Enviar" })).toHaveCount(0);
