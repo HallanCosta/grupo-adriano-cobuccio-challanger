@@ -4,6 +4,7 @@ import { DepositFunds } from './application/commands/depositFunds.js';
 import { TransferFunds } from './application/commands/transferFunds.js';
 import { ReverseTransaction } from './application/commands/reverseTransaction.js';
 import { GetAccount } from './application/queries/getAccount.js';
+import { ListAccountTransactions } from './application/queries/listAccountTransactions.js';
 import { LookupRecipient } from './application/queries/lookupRecipient.js';
 import { AccountEventPublisher } from './domain/ports/accountEventPublisher.js';
 import { AccountRepository } from './domain/ports/accountRepository.js';
@@ -12,6 +13,7 @@ import { LedgerRepository } from './domain/ports/ledgerRepository.js';
 import { UserNameDirectory } from './domain/ports/userNameDirectory.js';
 import { InProcessAccountEventPublisher } from './infra/events/inProcessAccountEventPublisher.js';
 import { AccountController } from './infra/http/accountController.js';
+import { AccountTransactionsController } from './infra/http/accountTransactionsController.js';
 import { AccountEventsController } from './infra/http/accountEventsController.js';
 import { TransferController } from './infra/http/transferController.js';
 import { ReversalController } from './infra/http/reversalController.js';
@@ -24,6 +26,7 @@ import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDir
   imports: [MetricsModule],
   controllers: [
     AccountController,
+    AccountTransactionsController,
     AccountEventsController,
     TransferController,
     ReversalController,
@@ -33,6 +36,7 @@ import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDir
     TransferFunds,
     ReverseTransaction,
     GetAccount,
+    ListAccountTransactions,
     LookupRecipient,
     { provide: AccountRepository, useClass: DrizzleAccountRepository },
     { provide: LedgerRepository, useClass: DrizzleLedgerRepository },

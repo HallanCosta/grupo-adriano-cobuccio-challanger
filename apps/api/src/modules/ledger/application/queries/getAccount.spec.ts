@@ -6,6 +6,7 @@ import { AccountRepository } from '@/modules/ledger/domain/ports/accountReposito
 import {
   LedgerRepository,
   type AccountMovement,
+  type AccountMovementPage,
 } from '@/modules/ledger/domain/ports/ledgerRepository.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import { TransactionType } from '@/modules/ledger/domain/transactionType.js';
@@ -69,6 +70,17 @@ class FakeLedgerRepository extends LedgerRepository {
     limit: number,
   ): Promise<AccountMovement[]> {
     return this.movements.slice(0, limit);
+  }
+
+  async findPageForAccount(
+    accountPublicId: string,
+    options: { limit: number },
+  ): Promise<AccountMovementPage> {
+    const movements = await this.findRecentForAccount(
+      accountPublicId,
+      options.limit,
+    );
+    return { movements, nextCursor: null };
   }
 }
 

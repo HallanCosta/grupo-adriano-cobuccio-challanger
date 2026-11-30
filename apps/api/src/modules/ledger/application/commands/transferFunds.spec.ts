@@ -20,6 +20,8 @@ import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempote
 import {
   LedgerRepository,
   type AccountMovement,
+  type AccountMovementCursor,
+  type AccountMovementPage,
   type PostTransactionInput,
 } from '@/modules/ledger/domain/ports/ledgerRepository.js';
 import { UserNameDirectory } from '@/modules/ledger/domain/ports/userNameDirectory.js';
@@ -213,6 +215,19 @@ class FakeLedgerRepository extends LedgerRepository {
       }
     }
     return movements;
+  }
+
+  async findPageForAccount(
+    accountPublicId: string,
+    options: { limit: number; cursor?: AccountMovementCursor },
+    tx?: TransactionContext,
+  ): Promise<AccountMovementPage> {
+    const movements = await this.findRecentForAccount(
+      accountPublicId,
+      options.limit,
+      tx,
+    );
+    return { movements, nextCursor: null };
   }
 }
 
