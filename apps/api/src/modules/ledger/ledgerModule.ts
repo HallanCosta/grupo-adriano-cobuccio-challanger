@@ -5,11 +5,14 @@ import { TransferFunds } from './application/commands/transferFunds.js';
 import { ReverseTransaction } from './application/commands/reverseTransaction.js';
 import { GetAccount } from './application/queries/getAccount.js';
 import { LookupRecipient } from './application/queries/lookupRecipient.js';
+import { AccountEventPublisher } from './domain/ports/accountEventPublisher.js';
 import { AccountRepository } from './domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from './domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from './domain/ports/ledgerRepository.js';
 import { UserNameDirectory } from './domain/ports/userNameDirectory.js';
+import { InProcessAccountEventPublisher } from './infra/events/inProcessAccountEventPublisher.js';
 import { AccountController } from './infra/http/accountController.js';
+import { AccountEventsController } from './infra/http/accountEventsController.js';
 import { TransferController } from './infra/http/transferController.js';
 import { ReversalController } from './infra/http/reversalController.js';
 import { DrizzleAccountRepository } from './infra/persistence/drizzleAccountRepository.js';
@@ -19,7 +22,12 @@ import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDir
 
 @Module({
   imports: [MetricsModule],
-  controllers: [AccountController, TransferController, ReversalController],
+  controllers: [
+    AccountController,
+    AccountEventsController,
+    TransferController,
+    ReversalController,
+  ],
   providers: [
     DepositFunds,
     TransferFunds,
@@ -33,6 +41,10 @@ import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDir
       useClass: DrizzleIdempotencyKeyRepository,
     },
     { provide: UserNameDirectory, useClass: DrizzleUserNameDirectory },
+    {
+      provide: AccountEventPublisher,
+      useClass: InProcessAccountEventPublisher,
+    },
   ],
   exports: [AccountRepository, LedgerRepository],
 })

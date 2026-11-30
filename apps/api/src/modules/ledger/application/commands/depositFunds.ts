@@ -3,11 +3,16 @@ import {
   type TransactionContext,
   UnitOfWork,
 } from '@/shared/application/ports/unitOfWork.js';
+import {
+  ACCOUNT_UPDATED_EVENT,
+  amountToCentsNumber,
+} from '@/modules/ledger/domain/accountUpdatedEvent.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
 import type { DepositMethod } from '@/modules/ledger/domain/depositMethod.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { InsufficientSystemFundsError } from '@/modules/ledger/domain/errors/insufficientSystemFundsError.js';
 import { hashDepositRequest } from '@/modules/ledger/domain/idempotency.js';
+import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
@@ -37,6 +42,8 @@ export class DepositFunds {
     @Inject(LedgerRepository) private readonly ledger: LedgerRepository,
     @Inject(IdempotencyKeyRepository)
     private readonly idempotencyKeys: IdempotencyKeyRepository,
+    @Inject(AccountEventPublisher)
+    private readonly accountEvents: AccountEventPublisher,
   ) {}
 
   async execute(input: DepositFundsInput): Promise<DepositFundsResult> {
@@ -46,7 +53,7 @@ export class DepositFunds {
 
     const requestHash = hashDepositRequest(input.amount, input.method);
 
-    return this.unitOfWork.run(async (tx) => {
+    const result = await this.unitOfWork.run(async (tx) => {
       const reserved = await this.idempotencyKeys.reserve(
         {
           userId: input.userId,
@@ -96,6 +103,9 @@ export class DepositFunds {
 
       return this.toResult(transaction, account.publicId, input.method, false);
     });
+
+    this.publishIfCommitted(result);
+    return result;
   }
 
   private async loadReplay(
@@ -134,5 +144,25 @@ export class DepositFunds {
       method,
       replayed,
     };
+  }
+
+  private publishIfCommitted(result: DepositFundsResult): void {
+    if (result.replayed) {
+      return;
+    }
+    const accountEntry = result.transaction.entries.find(
+      (entry) => entry.accountPublicId === result.accountPublicId,
+    );
+    if (!accountEntry) {
+      throw new Error('Deposit is missing the account ledger entry');
+    }
+    this.accountEvents.publish({
+      type: ACCOUNT_UPDATED_EVENT,
+      accountPublicId: result.accountPublicId,
+      transactionPublicId: result.transaction.publicId,
+      transactionType: TransactionType.DEPOSIT,
+      amount: amountToCentsNumber(accountEntry.amount),
+      method: result.method,
+    });
   }
 }

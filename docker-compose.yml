@@ -1,5 +1,11 @@
 name: gac
 
+# The API and web publish ports directly (no nginx/Caddy in front).
+# Keep it that way for GET /accounts/me/events and the /carteira/events
+# proxy: a buffering reverse proxy would delay or drop SSE. If you add one
+# later, disable buffering for those routes (e.g. proxy_buffering off and
+# honour X-Accel-Buffering: no).
+
 services:
   postgres:
     image: postgres:16.16-alpine

@@ -27,3 +27,24 @@ A transferência interna (`GET /accounts/lookup` e `POST /accounts/me/transfers`
 A devolução (`POST /accounts/me/transactions/:id/reversal`) cria uma transação `REVERSAL` com lançamentos opostos aos da original, ligada por `reversal_of` (único: cada movimentação é devolvida no máximo uma vez). Quem pode devolver: no depósito, o depositante; na transferência, o destinatário (não o remetente). Uma `REVERSAL` não pode ser devolvida. O cliente envia `Idempotency-Key`; a mesma chave e o mesmo payload reexecutam o resultado original; com payload diferente a API responde 409.
 
 Uma devolução de depósito pode deixar o saldo negativo. A devolução de transferência é iniciada pelo destinatário e também pode deixar o saldo dele negativo quando ele já tiver usado o valor: o desafio já trata saldo negativo como estado válido (um depósito soma a um saldo negativo), então a API não recusa a devolução por saldo insuficiente. As contas envolvidas são bloqueadas com `FOR UPDATE` na ordem do `id` interno. `GET /accounts/me` marca a original com `reversed` e `reversible` (depósito do titular ou transferência recebida, ainda não devolvida), e a devolução traz `reversalOf` e `originalType`.
+
+## Atualizações em tempo real (SSE)
+
+`GET /accounts/me/events` (autenticado) devolve um stream `text/event-stream` só da conta do chamador. Depois que a transação do banco confirma, a API publica um evento `account.updated` para:
+
+- o titular, em um depósito concluído;
+- remetente e destinatário, em uma transferência concluída;
+- as contas de usuário envolvidas, em uma devolução de depósito ou de transferência.
+
+O payload traz o tipo da transação, o valor em centavos inteiros (com sinal para aquela conta) e o nome completo da contraparte, quando houver. Um evento `ready` marca o momento em que a inscrição já está ativa; um `heartbeat` a cada ~25s evita que a conexão ociosa seja fechada. A inscrição é removida quando o cliente desconecta.
+
+A implementação atual (`InProcessAccountEventPublisher`) é em memória: o evento só chega às conexões SSE do mesmo processo Node. O Compose sobe uma única réplica da API, o que basta neste ambiente. Com mais de uma réplica, as conexões em outro processo não receberiam o evento.
+
+Para várias réplicas, o caminho recomendado é Postgres `LISTEN`/`NOTIFY` (ou um broker equivalente):
+
+1. Depois do commit, além do fan-out local, a API faz `NOTIFY account_events` com o JSON do evento (inclui o `accountPublicId`).
+2. Cada processo, ao subir, abre uma conexão dedicada e executa `LISTEN account_events`.
+3. Ao receber a notificação, o processo entrega o evento só aos inscritos locais daquela conta.
+4. A conexão de escuta precisa reconectar com backoff se o Postgres cair, e o payload do `NOTIFY` deve caber no limite do Postgres (cerca de 8 KB).
+
+Não implementamos `LISTEN`/`NOTIFY` ainda: exige uma conexão estável, reconexão e testes de falha que não valem o risco enquanto houver uma única réplica. As respostas SSE enviam `Cache-Control: no-cache, no-transform`, `Connection: keep-alive` e `X-Accel-Buffering: no` para um proxy futuro não bufferizar o stream. Métricas: `sse_connections_open` e `sse_events_sent_total`. Os logs de abertura, fechamento, publicação e envio levam o `x-correlation-id` da requisição.

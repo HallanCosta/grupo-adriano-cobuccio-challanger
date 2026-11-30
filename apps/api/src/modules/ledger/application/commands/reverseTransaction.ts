@@ -4,6 +4,8 @@ import {
   UnitOfWork,
 } from '@/shared/application/ports/unitOfWork.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
+import type { AccountUpdatedEvent } from '@/modules/ledger/domain/accountUpdatedEvent.js';
+import { reversalAccountEvents } from './reversalAccountEvents.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { AlreadyReversedError } from '@/modules/ledger/domain/errors/alreadyReversedError.js';
@@ -11,6 +13,7 @@ import { ReversalNotAllowedError } from '@/modules/ledger/domain/errors/reversal
 import { ReversalNotSupportedError } from '@/modules/ledger/domain/errors/reversalNotSupportedError.js';
 import { TransactionNotFoundError } from '@/modules/ledger/domain/errors/transactionNotFoundError.js';
 import { hashReversalRequest } from '@/modules/ledger/domain/idempotency.js';
+import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
@@ -45,6 +48,8 @@ export class ReverseTransaction {
     @Inject(LedgerRepository) private readonly ledger: LedgerRepository,
     @Inject(IdempotencyKeyRepository)
     private readonly idempotencyKeys: IdempotencyKeyRepository,
+    @Inject(AccountEventPublisher)
+    private readonly accountEvents: AccountEventPublisher,
   ) {}
 
   async execute(
@@ -52,7 +57,7 @@ export class ReverseTransaction {
   ): Promise<ReverseTransactionResult> {
     const requestHash = hashReversalRequest(input.transactionPublicId);
 
-    return this.unitOfWork.run(async (tx) => {
+    const committed = await this.unitOfWork.run(async (tx) => {
       const reserved = await this.idempotencyKeys.reserve(
         {
           userId: input.userId,
@@ -63,7 +68,10 @@ export class ReverseTransaction {
       );
 
       if (reserved.outcome === 'replay') {
-        return this.loadReplay(reserved.transactionPublicId, input, tx);
+        return {
+          result: await this.loadReplay(reserved.transactionPublicId, input, tx),
+          events: [] as AccountUpdatedEvent[],
+        };
       }
 
       const original = await this.ledger.findByPublicId(
@@ -119,14 +127,24 @@ export class ReverseTransaction {
         tx,
       );
 
-      return this.toResult(
-        transaction,
-        involved.initiator.publicId,
-        original.publicId,
-        original.type,
-        false,
-      );
+      return {
+        result: this.toResult(
+          transaction,
+          involved.initiator.publicId,
+          original.publicId,
+          original.type,
+          false,
+        ),
+        events: reversalAccountEvents(
+          transaction,
+          involved.accounts,
+          original.type,
+        ),
+      };
     });
+
+    this.publishIfCommitted(committed.events);
+    return committed.result;
   }
 
   private async loadReplay(
@@ -220,6 +238,12 @@ export class ReverseTransaction {
       originalType,
       replayed,
     };
+  }
+
+  private publishIfCommitted(events: AccountUpdatedEvent[]): void {
+    for (const event of events) {
+      this.accountEvents.publish(event);
+    }
   }
 }
 
