@@ -1,4 +1,4 @@
-export const DEPOSIT_METHODS = ["Pix", "Boleto", "Cartão de débito"] as const;
+export const DEPOSIT_METHODS = ["Pix", "Boleto"] as const;
 
 export type DepositMethod = (typeof DEPOSIT_METHODS)[number];
 

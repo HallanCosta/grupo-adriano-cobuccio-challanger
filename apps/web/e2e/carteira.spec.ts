@@ -103,6 +103,11 @@ test.describe("account home (/carteira)", () => {
     });
 
     await openDeposit(page);
+    await expect(page.getByRole("radio", { name: "Pix" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Boleto" })).toBeVisible();
+    await expect(
+      page.getByRole("radio", { name: "Cartão de débito" }),
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(
       page.getByRole("alert").filter({ hasText: "Informe um valor maior que zero." }),
