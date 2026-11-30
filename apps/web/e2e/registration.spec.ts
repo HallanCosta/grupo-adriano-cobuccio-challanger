@@ -148,4 +148,38 @@ test.describe("registration page", () => {
       alertWithText(page, "Este e-mail já está cadastrado"),
     ).toBeVisible();
   });
+
+  test("starts with an empty form after registering and returning via login", async ({
+    page,
+  }) => {
+    const name = "Maria Silva";
+    const email = uniqueEmail();
+
+    await fillRegistrationForm(page, {
+      name,
+      email,
+      password: VALID_PASSWORD,
+    });
+    await submitRegistration(page);
+
+    const success = page.getByRole("status");
+    await expect(success).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/cadastro\/sucesso$/);
+    await expect(success).toContainText(`Conta criada, ${name}!`);
+
+    await page.getByRole("link", { name: "Entrar na conta" }).click();
+    await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.getByRole("link", { name: "Criar conta" }).click();
+    await expect(page).toHaveURL(/\/cadastro$/);
+    await expect(
+      page.getByRole("heading", { name: "Criar conta" }),
+    ).toBeVisible();
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Criar conta" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Nome" })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "E-mail" })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Senha" })).toHaveValue("");
+  });
 });
