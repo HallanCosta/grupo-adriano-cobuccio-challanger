@@ -66,7 +66,7 @@ class FakeLedgerRepository extends LedgerRepository {
     throw new Error('not implemented');
   }
 
-  async findReversalOf(): Promise<Transaction | null> {
+  async findCompensationOf(): Promise<Transaction | null> {
     return null;
   }
 
@@ -123,6 +123,7 @@ const movement = (
   balanceAfter: entryId * 100n,
   createdAt,
   reversalOf: null,
+  refunded: false,
   reversed: false,
   entryId,
 });

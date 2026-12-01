@@ -1,7 +1,7 @@
 import { DomainError } from '@/shared/domain/domainError.js';
 
-export class ReversalNotAllowedError extends DomainError {
-  readonly code = 'REVERSAL_NOT_ALLOWED';
+export class RefundNotAllowedError extends DomainError {
+  readonly code = 'REFUND_NOT_ALLOWED';
   readonly kind = 'businessRule';
 
   constructor() {

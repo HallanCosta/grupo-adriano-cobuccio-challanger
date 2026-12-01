@@ -5,43 +5,46 @@ import {
 } from '@/shared/application/ports/unitOfWork.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
 import type { AccountUpdatedEvent } from '@/modules/ledger/domain/accountUpdatedEvent.js';
-import { reversalAccountEvents } from './reversalAccountEvents.js';
+import { compensationAccountEvents } from './compensationAccountEvents.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
+import { AlreadyCompensatedError } from '@/modules/ledger/domain/errors/alreadyCompensatedError.js';
+import { AlreadyRefundedError } from '@/modules/ledger/domain/errors/alreadyRefundedError.js';
 import { AlreadyReversedError } from '@/modules/ledger/domain/errors/alreadyReversedError.js';
-import { ReversalNotAllowedError } from '@/modules/ledger/domain/errors/reversalNotAllowedError.js';
-import { ReversalNotSupportedError } from '@/modules/ledger/domain/errors/reversalNotSupportedError.js';
+import { RefundNotAllowedError } from '@/modules/ledger/domain/errors/refundNotAllowedError.js';
+import { RefundNotSupportedError } from '@/modules/ledger/domain/errors/refundNotSupportedError.js';
 import { TransactionNotFoundError } from '@/modules/ledger/domain/errors/transactionNotFoundError.js';
-import { hashReversalRequest } from '@/modules/ledger/domain/idempotency.js';
+import { buildCompensation } from '@/modules/ledger/domain/compensation.js';
+import { hashRefundRequest } from '@/modules/ledger/domain/idempotency.js';
 import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import {
-  isReversibleTransactionType,
+  isCompensableTransactionType,
   TransactionType,
-  type ReversibleTransactionType,
+  type CompensableTransactionType,
 } from '@/modules/ledger/domain/transactionType.js';
 
-export type ReverseTransactionInput = {
+export type RefundTransactionInput = {
   userId: string;
   transactionPublicId: string;
   idempotencyKey: string;
 };
 
-export type ReverseTransactionResult = {
+export type RefundTransactionResult = {
   transaction: Transaction;
   accountPublicId: string;
   accountBalanceAfter: bigint;
   amount: bigint;
   originalPublicId: string;
-  originalType: ReversibleTransactionType;
+  originalType: CompensableTransactionType;
   replayed: boolean;
 };
 
 @Injectable()
-export class ReverseTransaction {
+export class RefundTransaction {
   constructor(
     @Inject(UnitOfWork) private readonly unitOfWork: UnitOfWork,
     @Inject(AccountRepository) private readonly accounts: AccountRepository,
@@ -53,11 +56,36 @@ export class ReverseTransaction {
   ) {}
 
   async execute(
-    input: ReverseTransactionInput,
-  ): Promise<ReverseTransactionResult> {
-    const requestHash = hashReversalRequest(input.transactionPublicId);
+    input: RefundTransactionInput,
+  ): Promise<RefundTransactionResult> {
+    const requestHash = hashRefundRequest(input.transactionPublicId);
 
-    const committed = await this.unitOfWork.run(async (tx) => {
+    try {
+      const committed = await this.run(input, requestHash);
+      this.publishIfCommitted(committed.events);
+      return committed.result;
+    } catch (error) {
+      // A concurrent refund or reversal won the unique link to the original.
+      if (error instanceof AlreadyCompensatedError) {
+        const existing = await this.ledger.findCompensationOf(
+          input.transactionPublicId,
+        );
+        if (existing) {
+          throw alreadyCompensated(existing);
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async run(
+    input: RefundTransactionInput,
+    requestHash: string,
+  ): Promise<{
+    result: RefundTransactionResult;
+    events: AccountUpdatedEvent[];
+  }> {
+    return this.unitOfWork.run(async (tx) => {
       const reserved = await this.idempotencyKeys.reserve(
         {
           userId: input.userId,
@@ -69,7 +97,11 @@ export class ReverseTransaction {
 
       if (reserved.outcome === 'replay') {
         return {
-          result: await this.loadReplay(reserved.transactionPublicId, input, tx),
+          result: await this.loadReplay(
+            reserved.transactionPublicId,
+            input,
+            tx,
+          ),
           events: [] as AccountUpdatedEvent[],
         };
       }
@@ -82,21 +114,21 @@ export class ReverseTransaction {
       if (!original) {
         throw new TransactionNotFoundError();
       }
-      if (!isReversibleTransactionType(original.type)) {
-        throw new ReversalNotSupportedError();
+      if (!isCompensableTransactionType(original.type)) {
+        throw new RefundNotSupportedError();
       }
 
-      const existingReversal = await this.ledger.findReversalOf(
+      const existing = await this.ledger.findCompensationOf(
         original.publicId,
         tx,
       );
-      if (existingReversal) {
-        throw new AlreadyReversedError();
+      if (existing) {
+        throw alreadyCompensated(existing);
       }
 
       const involved = await this.resolveInvolvedAccounts(original, tx);
       if (involved.initiator.userId !== input.userId) {
-        throw new ReversalNotAllowedError();
+        throw new RefundNotAllowedError();
       }
 
       await this.accounts.lockByPublicIds(
@@ -104,20 +136,12 @@ export class ReverseTransaction {
         tx,
       );
 
-      // Transfer reversals may drive the recipient (who initiates them)
+      // Transfer refunds may drive the recipient (who initiates them)
       // below zero when they already spent the amount. Negative balances
       // are already a valid ledger state: a deposit adds to a negative
-      // saldo, and a deposit reversal may itself go negative.
+      // saldo, and a deposit refund may itself go negative.
       const transaction = await this.ledger.post(
-        {
-          type: TransactionType.REVERSAL,
-          reversalOf: original.publicId,
-          metadata: reversalMetadata(original),
-          postings: original.entries.map((entry) => ({
-            accountPublicId: entry.accountPublicId,
-            amount: -entry.amount,
-          })),
-        },
+        buildCompensation(original, TransactionType.REFUND),
         tx,
       );
 
@@ -135,23 +159,20 @@ export class ReverseTransaction {
           original.type,
           false,
         ),
-        events: reversalAccountEvents(
+        events: compensationAccountEvents(
           transaction,
           involved.accounts,
           original.type,
         ),
       };
     });
-
-    this.publishIfCommitted(committed.events);
-    return committed.result;
   }
 
   private async loadReplay(
     transactionPublicId: string,
-    input: ReverseTransactionInput,
+    input: RefundTransactionInput,
     tx: TransactionContext,
-  ): Promise<ReverseTransactionResult> {
+  ): Promise<RefundTransactionResult> {
     const transaction = await this.ledger.findByPublicId(
       transactionPublicId,
       tx,
@@ -164,7 +185,7 @@ export class ReverseTransaction {
       transaction.reversalOf,
       tx,
     );
-    if (!original || !isReversibleTransactionType(original.type)) {
+    if (!original || !isCompensableTransactionType(original.type)) {
       throw new TransactionNotFoundError();
     }
     return this.toResult(
@@ -202,7 +223,9 @@ export class ReverseTransaction {
       return { initiator, accounts: resolved };
     }
 
-    const destinationEntry = original.entries.find((entry) => entry.amount > 0n);
+    const destinationEntry = original.entries.find(
+      (entry) => entry.amount > 0n,
+    );
     if (!destinationEntry) {
       throw new Error('Transfer is missing the destination ledger entry');
     }
@@ -219,14 +242,14 @@ export class ReverseTransaction {
     transaction: Transaction,
     accountPublicId: string,
     originalPublicId: string,
-    originalType: ReversibleTransactionType,
+    originalType: CompensableTransactionType,
     replayed: boolean,
-  ): ReverseTransactionResult {
+  ): RefundTransactionResult {
     const accountEntry = transaction.entries.find(
       (entry) => entry.accountPublicId === accountPublicId,
     );
     if (!accountEntry) {
-      throw new Error('Reversal is missing the account ledger entry');
+      throw new Error('Refund is missing the account ledger entry');
     }
 
     return {
@@ -247,38 +270,13 @@ export class ReverseTransaction {
   }
 }
 
+/** A refund of something already refunded or reversed by the system. */
+const alreadyCompensated = (
+  compensation: Transaction,
+): AlreadyRefundedError | AlreadyReversedError =>
+  compensation.type === TransactionType.REVERSAL
+    ? new AlreadyReversedError()
+    : new AlreadyRefundedError();
+
 const absoluteAmount = (amount: bigint): bigint =>
   amount < 0n ? -amount : amount;
-
-const metadataString = (
-  metadata: Record<string, unknown> | null,
-  key: string,
-): string | undefined => {
-  const value = metadata?.[key];
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
-};
-
-const reversalMetadata = (
-  original: Transaction,
-): Record<string, unknown> => {
-  const metadata: Record<string, unknown> = {
-    originalType: original.type,
-    originalTransactionPublicId: original.publicId,
-  };
-  const method = metadataString(original.metadata, 'method');
-  if (method) {
-    metadata.method = method;
-  }
-  for (const key of [
-    'sourceAccountNumber',
-    'destinationAccountNumber',
-    'sourceDisplayName',
-    'destinationDisplayName',
-  ]) {
-    const value = metadataString(original.metadata, key);
-    if (value) {
-      metadata[key] = value;
-    }
-  }
-  return metadata;
-};

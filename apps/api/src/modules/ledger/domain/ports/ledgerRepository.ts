@@ -11,9 +11,11 @@ export type AccountMovement = {
   amount: bigint;
   balanceAfter: bigint;
   createdAt: Date;
-  /** Public id of the original transaction, when this movement is a REVERSAL. */
+  /** Public id of the original transaction, when this movement is a REFUND or REVERSAL. */
   reversalOf: string | null;
-  /** True when this original movement already has a REVERSAL. */
+  /** True when this original movement was refunded by a user (REFUND). */
+  refunded: boolean;
+  /** True when this original movement was reversed by the system (REVERSAL). */
   reversed: boolean;
 };
 
@@ -35,7 +37,7 @@ export type PostTransactionInput = {
   type: TransactionType;
   postings: LedgerPosting[];
   metadata?: Record<string, unknown> | null;
-  /** Public id of the transaction this posting reverses, when type is REVERSAL. */
+  /** Public id of the original transaction, when type is REFUND or REVERSAL. */
   reversalOf?: string;
 };
 
@@ -56,7 +58,8 @@ export abstract class LedgerRepository {
     options?: FindByPublicIdOptions,
   ): Promise<Transaction | null>;
 
-  abstract findReversalOf(
+  /** The REFUND or REVERSAL that compensates `originalPublicId`, if any. */
+  abstract findCompensationOf(
     originalPublicId: string,
     tx?: TransactionContext,
   ): Promise<Transaction | null>;

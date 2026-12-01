@@ -10,11 +10,11 @@ import {
 
 type MovementRowProps = {
   transaction: AccountTransaction;
-  onReverse: (transaction: AccountTransaction) => void;
+  onRefund: (transaction: AccountTransaction) => void;
 };
 
-export const MovementRow = ({ transaction, onReverse }: MovementRowProps) => {
-  const handleReverse = () => onReverse(transaction);
+export const MovementRow = ({ transaction, onRefund }: MovementRowProps) => {
+  const handleRefund = () => onRefund(transaction);
 
   return (
     <li className="flex items-center justify-between gap-3 py-3">
@@ -25,12 +25,12 @@ export const MovementRow = ({ transaction, onReverse }: MovementRowProps) => {
         <p className="text-xs text-navy-muted">
           {formatMovementDate(transaction.createdAt)} ·{" "}
           {movementKindLabel(transaction.type)}
-          {transaction.reversible ? (
+          {transaction.refundable ? (
             <>
               {" · "}
               <button
                 type="button"
-                onClick={handleReverse}
+                onClick={handleRefund}
                 className="cursor-pointer font-medium text-gold-light hover:underline"
               >
                 Devolver
@@ -48,7 +48,7 @@ export const MovementRow = ({ transaction, onReverse }: MovementRowProps) => {
         >
           {formatSignedBrlFromCents(transaction.amount)}
         </p>
-        {transaction.reversed ? (
+        {transaction.refunded ? (
           <p className="text-[11px] font-medium text-navy-muted">Devolvido</p>
         ) : (
           <p className="text-[11px] font-medium text-ok">Concluída</p>

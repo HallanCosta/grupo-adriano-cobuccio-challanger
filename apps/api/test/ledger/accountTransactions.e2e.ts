@@ -109,8 +109,9 @@ describe('account transactions (e2e)', () => {
       expect.objectContaining({
         type: 'DEPOSIT',
         method: 'Pix',
+        refunded: false,
         reversed: false,
-        reversible: true,
+        refundable: true,
       }),
     );
 

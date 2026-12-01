@@ -61,7 +61,7 @@ class FakeLedgerRepository extends LedgerRepository {
     throw new Error('not implemented');
   }
 
-  async findReversalOf(): Promise<Transaction | null> {
+  async findCompensationOf(): Promise<Transaction | null> {
     return null;
   }
 
@@ -128,6 +128,7 @@ describe('GetAccount', () => {
         balanceAfter: BigInt(position) * 100n,
         createdAt: new Date(2026, 0, position),
         reversalOf: null,
+        refunded: false,
         reversed: false,
       };
     });

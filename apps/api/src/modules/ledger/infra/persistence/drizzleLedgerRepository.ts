@@ -15,7 +15,7 @@ import {
 } from '@/shared/infra/database/schema.js';
 import { isUniqueViolation } from '@/shared/infra/database/postgresErrors.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
-import { AlreadyReversedError } from '@/modules/ledger/domain/errors/alreadyReversedError.js';
+import { AlreadyCompensatedError } from '@/modules/ledger/domain/errors/alreadyCompensatedError.js';
 import { TransactionNotFoundError } from '@/modules/ledger/domain/errors/transactionNotFoundError.js';
 import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
 import {
@@ -87,7 +87,7 @@ export class DrizzleLedgerRepository extends LedgerRepository {
       if (
         isUniqueViolation(error, 'transactions_reversal_of_unique')
       ) {
-        throw new AlreadyReversedError();
+        throw new AlreadyCompensatedError();
       }
       throw error;
     }
@@ -214,11 +214,11 @@ export class DrizzleLedgerRepository extends LedgerRepository {
     };
   }
 
-  async findReversalOf(
+  async findCompensationOf(
     originalPublicId: string,
     tx?: TransactionContext,
   ): Promise<Transaction | null> {
-    const reversalRows = await this.conn(tx)
+    const compensationRows = await this.conn(tx)
       .select({ publicId: transactions.publicId })
       .from(transactions)
       .innerJoin(
@@ -232,11 +232,11 @@ export class DrizzleLedgerRepository extends LedgerRepository {
         ),
       )
       .limit(1);
-    const reversalPublicId = reversalRows[0]?.publicId;
-    if (!reversalPublicId) {
+    const compensationPublicId = compensationRows[0]?.publicId;
+    if (!compensationPublicId) {
       return null;
     }
-    return this.findByPublicId(reversalPublicId, tx);
+    return this.findByPublicId(compensationPublicId, tx);
   }
 
   async findRecentForAccount(

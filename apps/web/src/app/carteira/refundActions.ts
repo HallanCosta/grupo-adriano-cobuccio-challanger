@@ -5,14 +5,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { apiUrl } from "@/lib/api";
 import { endSession, readSessionToken } from "@/lib/session";
-import type { ReversalState } from "./reversalState";
+import type { RefundState } from "./refundState";
 
 type ApiError = {
   code?: string;
   message?: string | string[];
 };
 
-type ApiReversal = {
+type ApiRefund = {
   id: string;
   amount: number;
   originalId: string;
@@ -30,10 +30,10 @@ const authorized = async (): Promise<string> => {
   return token;
 };
 
-export const reverseTransaction = async (
-  _previous: ReversalState,
+export const refundTransaction = async (
+  _previous: RefundState,
   formData: FormData,
-): Promise<ReversalState> => {
+): Promise<RefundState> => {
   const transactionId = String(formData.get("transactionId") ?? "").trim();
   const idempotencyKey = String(formData.get("idempotencyKey") ?? "").trim();
 
@@ -49,7 +49,7 @@ export const reverseTransaction = async (
   let response: Response;
   try {
     response = await fetch(
-      apiUrl(`/accounts/me/transactions/${transactionId}/reversal`),
+      apiUrl(`/accounts/me/transactions/${transactionId}/refund`),
       {
         method: "POST",
         headers: {
@@ -73,11 +73,11 @@ export const reverseTransaction = async (
   }
 
   if (response.status === 201) {
-    const body = (await response.json()) as ApiReversal;
+    const body = (await response.json()) as ApiRefund;
     revalidatePath("/carteira");
     return {
       status: "success",
-      reversal: {
+      refund: {
         id: body.id,
         amount: body.amount,
         originalId: body.originalId,
@@ -94,11 +94,11 @@ export const reverseTransaction = async (
   const body = (await response.json().catch(() => ({}))) as ApiError;
   return {
     status: "error",
-    message: reversalMessageFor(response.status, body),
+    message: refundMessageFor(response.status, body),
   };
 };
 
-const reversalMessageFor = (status: number, body: ApiError): string => {
+const refundMessageFor = (status: number, body: ApiError): string => {
   if (typeof body.message === "string" && body.message.length > 0) {
     return body.message;
   }

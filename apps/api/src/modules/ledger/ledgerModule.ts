@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { MetricsModule } from '@/metrics/metricsModule.js';
 import { DepositFunds } from './application/commands/depositFunds.js';
 import { TransferFunds } from './application/commands/transferFunds.js';
-import { ReverseTransaction } from './application/commands/reverseTransaction.js';
+import { RefundTransaction } from './application/commands/refundTransaction.js';
 import { GetAccount } from './application/queries/getAccount.js';
 import { ListAccountTransactions } from './application/queries/listAccountTransactions.js';
 import { LookupRecipient } from './application/queries/lookupRecipient.js';
@@ -16,7 +16,7 @@ import { AccountController } from './infra/http/accountController.js';
 import { AccountTransactionsController } from './infra/http/accountTransactionsController.js';
 import { AccountEventsController } from './infra/http/accountEventsController.js';
 import { TransferController } from './infra/http/transferController.js';
-import { ReversalController } from './infra/http/reversalController.js';
+import { RefundController } from './infra/http/refundController.js';
 import { DrizzleAccountRepository } from './infra/persistence/drizzleAccountRepository.js';
 import { DrizzleIdempotencyKeyRepository } from './infra/persistence/drizzleIdempotencyKeyRepository.js';
 import { DrizzleLedgerRepository } from './infra/persistence/drizzleLedgerRepository.js';
@@ -29,12 +29,12 @@ import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDir
     AccountTransactionsController,
     AccountEventsController,
     TransferController,
-    ReversalController,
+    RefundController,
   ],
   providers: [
     DepositFunds,
     TransferFunds,
-    ReverseTransaction,
+    RefundTransaction,
     GetAccount,
     ListAccountTransactions,
     LookupRecipient,

@@ -1,6 +1,6 @@
 export const ACCOUNT_UPDATED_EVENT = 'account.updated';
 
-export type AccountUpdatedTransactionType = 'DEPOSIT' | 'TRANSFER' | 'REVERSAL';
+export type AccountUpdatedTransactionType = 'DEPOSIT' | 'TRANSFER' | 'REFUND' | 'REVERSAL';
 
 /**
  * Payload pushed to a single account after a ledger change commits.

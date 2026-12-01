@@ -15,7 +15,11 @@ import {
 } from '@/shared/infra/database/schema.js';
 
 const originalTransactions = alias(transactions, 'original_transactions');
-const reversalTransactions = alias(transactions, 'reversal_transactions');
+/** The REFUND or REVERSAL that compensates a movement's transaction, if any. */
+const compensationTransactions = alias(
+  transactions,
+  'compensation_transactions',
+);
 
 export const listAccountMovements = async (
   conn: Database | DatabaseTransaction,
@@ -42,7 +46,7 @@ export const listAccountMovements = async (
       balanceAfter: ledgerEntries.balanceAfter,
       createdAt: ledgerEntries.createdAt,
       reversalOf: originalTransactions.publicId,
-      reversedBy: reversalTransactions.publicId,
+      compensationType: compensationTransactions.type,
     })
     .from(ledgerEntries)
     .innerJoin(accounts, eq(accounts.id, ledgerEntries.accountId))
@@ -52,8 +56,8 @@ export const listAccountMovements = async (
       eq(originalTransactions.id, transactions.reversalOf),
     )
     .leftJoin(
-      reversalTransactions,
-      eq(reversalTransactions.reversalOf, transactions.id),
+      compensationTransactions,
+      eq(compensationTransactions.reversalOf, transactions.id),
     )
     .where(
       afterCursor
@@ -76,7 +80,8 @@ export const listAccountMovements = async (
       balanceAfter: row.balanceAfter,
       createdAt: row.createdAt,
       reversalOf: row.reversalOf ?? null,
-      reversed: row.reversedBy !== null,
+      refunded: row.compensationType === 'REFUND',
+      reversed: row.compensationType === 'REVERSAL',
     })),
     nextCursor:
       hasMore && last

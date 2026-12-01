@@ -5,6 +5,6 @@ export class AlreadyReversedError extends DomainError {
   readonly kind = 'conflict';
 
   constructor() {
-    super('Esta movimentação já foi devolvida.');
+    super('Esta transferência já foi revertida pelo sistema.');
   }
 }

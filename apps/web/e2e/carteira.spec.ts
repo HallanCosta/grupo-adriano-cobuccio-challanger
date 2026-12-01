@@ -668,7 +668,7 @@ test.describe("account home (/carteira)", () => {
     await expect(
       page.getByRole("heading", { name: "Devolução concluída" }),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("reversal-receipt-id")).toBeVisible();
+    await expect(page.getByTestId("refund-receipt-id")).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).filter({ hasText: "Fechar" }).click();
 
     await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
@@ -768,7 +768,7 @@ test.describe("account home (/carteira)", () => {
     await recipientPage.close();
   });
 
-  test("shows a Portuguese error when the movement was already reversed", async ({
+  test("shows a Portuguese error when the movement was already refunded", async ({
     page,
     request,
     baseURL,
@@ -804,7 +804,7 @@ test.describe("account home (/carteira)", () => {
     ).toBeVisible();
 
     const already = await request.post(
-      `${API_URL}/accounts/me/transactions/${deposit!.id}/reversal`,
+      `${API_URL}/accounts/me/transactions/${deposit!.id}/refund`,
       { headers: { authorization: `Bearer ${token}`, "Idempotency-Key": "rev-pre" } },
     );
     expect(already.status()).toBe(201);

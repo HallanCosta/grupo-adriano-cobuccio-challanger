@@ -31,6 +31,7 @@ export const transactionType = pgEnum('transaction_type', [
   'OPENING',
   'DEPOSIT',
   'TRANSFER',
+  'REFUND',
   'REVERSAL',
 ]);
 
@@ -108,6 +109,11 @@ export const transactions = pgTable(
     publicId: text('public_id').notNull(),
     type: transactionType('type').notNull(),
     metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+    /**
+     * Link to the original transaction, set on REFUND and REVERSAL rows. The
+     * column kept its first name (`reversal_of`); it is unique so an original
+     * is compensated at most once, whichever of the two did it.
+     */
     reversalOf: bigint('reversal_of', { mode: 'bigint' }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
