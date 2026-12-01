@@ -1,35 +1,28 @@
-# Carteira financeira — Grupo Adriano Cobuccio
+# 🏦 Carteira financeira — Grupo Adriano Cobuccio
 
-![Home da carteira com saldo de R$ 36.653,66, as 6 movimentações mais recentes e um aviso em tempo real de que Maria Silva devolveu um valor](docs/assets/carteira.png)
+![Home da carteira de Hállan Costa com saldo de R$ 500,00, as movimentações recentes (Depósito, Devolução, Revertida e Reversal em amarelo) e um aviso em tempo real de que Maria Silva devolveu R$ 80,00](docs/assets/carteira.png)
 
-Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**.
+Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**. O termo GAC usado no projeto é abreviação de **Grupo Adriano Cobuccio**
 
-## Stack
+## 📑 Sumário
 
-- Node.js 24, pnpm workspaces
-- `apps/web`: Next.js (App Router, Server Actions) na porta **3000**
-- `apps/api`: Nest.js na porta **3001**
-  - `POST /auth/register` — cadastro de usuário (página `/cadastro` no web)
-  - `POST /auth/login` — login; devolve um JWT (página `/login` no web)
-  - `GET /auth/me` — usuário autenticado (exige `Authorization: Bearer <token>`)
-  - `GET /accounts/me` — saldo, número da conta (`NNNNNNNN-D`) e as 6 movimentações mais recentes da conta autenticada
-  - `GET /accounts/me/transactions` — extrato paginado da conta autenticada (query `cursor` e `limit`; `nextCursor` para a próxima página)
-  - `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
-  - `GET /accounts/lookup?accountNumber=` — consulta o destinatário de uma transferência (nome completo)
-  - `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos)
-  - `POST /accounts/me/transactions/:id/reversal` — devolve um depósito (pelo depositante) ou uma transferência (pelo destinatário) (header `Idempotency-Key`; uma transação só pode ser devolvida uma vez)
-  - `GET /accounts/me/events` — stream SSE (`account.updated`) da conta autenticada, depois que um depósito, transferência ou devolução é gravado
-  - `GET /health` — saúde da API e checagem do Postgres
-  - `GET /metrics` — métricas Prometheus (`prom-client`)
-  - logs estruturados em JSON com `x-correlation-id`
-- Postgres na porta **5432** (só em `127.0.0.1`), com Drizzle ORM e migrations em `apps/api/drizzle`
+1. [📋 Pré-requisitos](#-pré-requisitos)
+2. [🚀 Como rodar](#-como-rodar)
+3. [🧪 Testes](#-testes)
+4. [🛠 Tecnologias](#-tecnologias)
+5. [🧱 Modelagem de dados](#-modelagem-de-dados)
+6. [🔌 Endpoints](#-endpoints)
+7. [🧠 Algumas decisões do projeto](#-algumas-decisões-do-projeto)
+8. [✅ Requisitos e onde estão no código](#-requisitos-e-onde-estão-no-código)
+9. [🔭 Implementações futuras](#-implementações-futuras)
+10. [👨‍💻 Contribuidores](#-contribuidores)
 
-## Pré-requisitos
+## 📋 Pré-requisitos
 
 - Docker e Docker Compose
 - Node.js 24 (há um `.nvmrc`) e [pnpm](https://pnpm.io/) 11, usados pelos comandos abaixo
 
-## Rodando
+## 🚀 Como rodar
 
 ```sh
 cp .env.example .env
@@ -43,22 +36,25 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Web      | http://localhost:3000         |
 | Cadastro | http://localhost:3000/cadastro |
 | Login    | http://localhost:3000/login    |
-| Carteira | http://localhost:3000/carteira (saldo, as 6 movimentações mais recentes, depósito, transferência, devolução e extrato em tempo real; exige login) |
+| Carteira | http://localhost:3000/carteira (saldo, as 6 movimentações mais recentes, depósito, transferência, devolução, Reversal e extrato em tempo real; exige login) |
 | Extrato  | http://localhost:3000/carteira/extrato (histórico completo com rolagem infinita; exige login) |
 | API      | http://localhost:3001         |
 | Health   | http://localhost:3001/health  |
 | Metrics  | http://localhost:3001/metrics |
 | Postgres | `127.0.0.1:5432`              |
 
-## Autenticação
+Métricas em `/metrics`: `http_requests_total`, `http_request_duration_seconds`, `ledger_transfers_total`, `ledger_transfer_amount_cents_total`, `ledger_transfer_lookups_total`, `ledger_refunds_total`, `ledger_refund_amount_cents_total`, `ledger_reversals_total`, `ledger_reversal_amount_cents_total`, `sse_connections_open` e `sse_events_sent_total`.
 
-- A API assina um JWT (`@nestjs/jwt`, HS256) no `POST /auth/login`. Todas as rotas exigem `Authorization: Bearer <token>`, exceto as marcadas com `@Public()` (`/`, `/health`, `/metrics`, `POST /auth/register` e `POST /auth/login`).
-- Credenciais erradas (e-mail inexistente ou senha incorreta) devolvem sempre o mesmo `401 INVALID_CREDENTIALS`.
-- O web guarda o token em um cookie `httpOnly` (`gac_session`) pela Server Action de `/login`. "Lembrar de mim" torna o cookie persistente; sem ele, é um cookie de sessão. Em HTTPS, defina `SESSION_COOKIE_SECURE=true`.
-- A home da carteira escuta `GET /carteira/events`, um proxy no servidor Next que encaminha o stream da API com o token da sessão. O navegador não vê o JWT.
-- Configuração (veja `.env.example`): `JWT_SECRET` (obrigatório, mínimo de 32 caracteres; a API não sobe sem ele) e `JWT_EXPIRES_IN` (segundos, padrão 3600). Gere um segredo com `openssl rand -base64 48`.
+### Testando na prática
 
-## Testes
+1. Crie duas contas em [/cadastro](http://localhost:3000/cadastro) (por exemplo, em janelas anônimas diferentes) e abra a carteira de cada uma.
+2. Na conta A, clique em **Depositar**, informe um valor e confirme o depósito.
+3. Na home da conta B, copie o **número da conta** (formato `NNNNNNNN-D`, ao lado de “Conta”). Na conta A, clique em **Transferir**, cole o número, confira o destinatário e confirme. O saldo das duas carteiras atualiza em tempo real (SSE).
+4. Na conta B, na transferência recebida, clique em **Devolver** e confirme a devolução (refund, pedido pelo usuário). O valor volta para A, também em tempo real.
+5. Para ver o reversal por inconsistência, na conta A transfira para a conta de teste `99999999-9` (o destinatário aparece como “Conta de teste (falha simulada)”). O débito entra no extrato como **Em liquidação**; cerca de 4 segundos depois (`SIMULATED_SETTLEMENT_DELAY_MS`) ele passa a **Revertida**, surge o lançamento amarelo **Reversal** e o saldo volta.
+6. O histórico completo está em [/carteira/extrato](http://localhost:3000/carteira/extrato) (na home, o atalho **Extrato** mostra só as 6 mais recentes).
+
+## 🧪 Testes
 
 Com o ambiente no ar (`pnpm compose:up`):
 
@@ -80,6 +76,165 @@ A URL base do e2e web pode ser trocada com `PLAYWRIGHT_BASE_URL` (padrão `http:
 
 Outros scripts: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm db:migrate`.
 
-## Variáveis de ambiente
+## 🛠 Tecnologias
 
-Veja `.env.example`. Não commite o arquivo `.env`.
+**API**
+- Nest.js 12 — módulos, injeção de dependências e HTTP
+- Drizzle ORM 0.45 — acesso tipado ao Postgres; migrations em `apps/api/drizzle`
+- pg 8 — driver do Postgres
+- zod 4 — validação de entrada
+- argon2 0.45 — hash de senha
+- @nestjs/jwt 12 — emissão e verificação do JWT
+- pino 10 — logs estruturados em JSON com `x-correlation-id`
+- prom-client 15 — métricas Prometheus
+- Vitest 4 — testes unitários e e2e da API
+
+**Web**
+- Next.js 16 — App Router e Server Actions
+- React 19 — interface
+- Tailwind CSS 4 — estilos
+- lucide-react 1 — ícones
+- Playwright 1 — testes e2e
+
+**Infra e qualidade**
+- Docker Compose — forma principal de rodar o ambiente
+- Postgres 16.16 — banco de dados
+- Node.js 24 — runtime
+- pnpm 11 — workspaces e instalação
+- TypeScript 6 na API e 5 no web — tipagem estática
+- ESLint 9 — lint do web
+- oxlint 1 — lint da API
+
+## 🧱 Modelagem de dados
+
+![Modelagem de dados da carteira GAC: tabelas users, accounts, transactions, ledger_entries e idempotency_keys, com os enums account_type e transaction_type e a sequence account_number_seq](docs/assets/data-model.png)
+
+Fonte editável: [`data-model.excalidraw`](docs/assets/data-model.excalidraw) (abre em [excalidraw.com](https://excalidraw.com)).
+
+- O saldo da conta não tem coluna própria: é o `balance_after` do último lançamento em `ledger_entries`.
+- Os lançamentos são imutáveis (o banco recusa `UPDATE` e `DELETE`), em centavos `bigint`, com `amount <> 0`.
+- `transactions.reversal_of` é único e liga um `REFUND` ou um `REVERSAL` à transação original, então ela é compensada no máximo uma vez.
+- `idempotency_keys` é único por `(user_id, key)`.
+- Contas de sistema (`EXTERNAL_CASH`, `SYSTEM_EQUITY`, `FAILURE_SIMULATION`) não têm `user_id`; só o tipo `USER` pertence a um usuário.
+
+## 🔌 Endpoints
+
+A API escuta na porta **3001** (`http://localhost:3001`).
+
+- `POST /auth/register` — cadastro de usuário (página `/cadastro` no web)
+- `POST /auth/login` — login; devolve um JWT (página `/login` no web)
+- `GET /auth/me` — usuário autenticado (exige `Authorization: Bearer <token>`)
+- `GET /accounts/me` — saldo, número da conta (`NNNNNNNN-D`) e as 6 movimentações mais recentes da conta autenticada
+- `GET /accounts/me/transactions` — extrato paginado da conta autenticada (query `cursor` e `limit`; `nextCursor` para a próxima página)
+- `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
+- `GET /accounts/lookup?accountNumber=` — consulta o destinatário de uma transferência (nome completo)
+- `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos). Responde `status: "COMPLETED"` ou, para a conta de teste `99999999-9`, `status: "PENDING_SETTLEMENT"`; o reversal chega depois (~4 s, `SIMULATED_SETTLEMENT_DELAY_MS`). Um replay depois do reversal responde `status: "REVERSED"` com o bloco `reversal`
+- `POST /accounts/me/transactions/:id/refund` — devolução (refund) de um depósito (pelo depositante) ou de uma transferência (pelo destinatário) (header `Idempotency-Key`; uma transação só pode ser devolvida uma vez e não pode ser devolvida depois de revertida pelo sistema)
+- `GET /accounts/me/events` — stream SSE (`account.updated`) da conta autenticada, depois que um depósito, transferência, devolução (`REFUND`) ou reversal do sistema (`REVERSAL`) é gravado
+- `GET /health` — saúde da API e checagem do Postgres
+- `GET /metrics` — métricas Prometheus (`prom-client`)
+
+## 🧠 Algumas decisões do projeto
+
+**Repository.** O domínio e a aplicação dependem de portas (`LedgerRepository`, `AccountRepository`, `IdempotencyKeyRepository`, `UserRepository`). Essas interfaces ficam em `domain/ports`; o Drizzle as implementa no infra (`DrizzleLedgerRepository` e as demais), na direção da inversão de dependência (DIP).
+
+**Use case.** Cada ação é uma classe com uma responsabilidade: comandos como `RegisterUser`, `Authenticate`, `DepositFunds`, `TransferFunds`, `RefundTransaction` e `ReverseInconsistentTransfer`, e consultas no estilo CQS como `GetAccount`, `ListAccountTransactions` e `LookupRecipient`.
+
+**Unit of Work.** A [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) (`UnitOfWork`) envolve o débito de uma conta e o crédito da outra na mesma transação: ou os dois lançamentos são gravados, ou nada é persistido.
+
+**Money em centavos.** Os valores trafegam como `bigint` em centavos inteiros (por exemplo em `LedgerPosting`), nunca `float`, evitando erros de arredondamento. Ver [Currency as Value](https://martinfowler.com/bliki/CurrencyAsValue.html).
+
+**Ledger.** Os lançamentos contábeis são imutáveis. Em vez de atualizar um campo de saldo, cada transação segue partidas dobradas: exatamente um débito e um crédito que se anulam. Não há coluna de saldo em `accounts`; o saldo atual é o `balance_after` do último lançamento da conta. Nada é editado: uma devolução (`REFUND`, pedida pelo usuário) ou um reversal (`REVERSAL`, feito pelo sistema por inconsistência) cria uma nova transação com lançamentos opostos.
+
+**Refund e reversal compartilham a lógica de compensação.** Os dois usam `buildCompensatingPostings` em [`compensation.ts`](apps/api/src/modules/ledger/domain/compensation.ts) e se ligam à original pela coluna única `reversal_of`, então a movimentação é compensada no máximo uma vez. Devolver algo já revertido responde 409 `ALREADY_REVERSED`; devolver duas vezes, 409 `ALREADY_REFUNDED`. A diferença está no tipo (`REFUND` x `REVERSAL`), em `initiatedBy` (`user` x `system`), no rótulo do extrato e nas métricas (`ledger_refunds_total` x `ledger_reversals_total`).
+
+**Idempotency-Key.** O header `Idempotency-Key` impede que a mesma operação seja processada duas vezes por engano. A mesma chave com o mesmo payload devolve o resultado original; a mesma chave com payload diferente responde 409.
+
+**Resposta `201` com `PENDING_SETTLEMENT`.** Uma transferência para a conta de teste `99999999-9` responde `201` com `status: "PENDING_SETTLEMENT"` porque o dinheiro já saiu e a transação já está gravada; a liquidação é que falha depois. Um `4xx` sugeriria que nada aconteceu; um `5xx` convidaria a retentar. Um replay com a mesma `Idempotency-Key`, depois do reversal, responde `status: "REVERSED"`.
+
+**Drizzle.** O ORM é fortemente tipado e deixa explícito o controle de concorrência com `SELECT ... FOR UPDATE`, adquirindo locks nas linhas envolvidas. As contas são bloqueadas na ordem estável do `id` interno, para evitar deadlock. O Postgres serializa operações simultâneas de saldo sobre as mesmas contas. Ver [Race conditions e locks](https://dev.to/lerian/race-conditions-e-locks-garantindo-a-integridade-das-transacoes-financeiras-24b3).
+
+**Pessimistic lock.** `FOR UPDATE` é um bloqueio pessimista: no Postgres ele impede writes concorrentes e outras leituras com lock (`FOR UPDATE` / `FOR SHARE`) nessas linhas até o commit. Um `SELECT` simples não fica bloqueado (snapshot do MVCC). Assim, transferências concorrentes nas mesmas contas se serializam e a checagem de saldo sempre usa o valor mais recente.
+
+**Nest.js.** Os módulos e a injeção de dependências do Nest encaixam na Clean Architecture: a aplicação recebe as portas, e o infra é plugado no módulo.
+
+**Next.js (App Router e Server Actions).** O token fica num cookie `httpOnly` (`gac_session`), definido por uma Server Action; o navegador nunca vê o JWT.
+
+**SSE.** As atualizações da carteira são unidirecionais (servidor → cliente). SSE cobre esse caso com menos complexidade do que um WebSocket.
+
+## ✅ Requisitos
+
+**Cadastro.** `POST /auth/register` cria o usuário e abre a conta `USER` na mesma transação.
+[`registerUser.ts`](apps/api/src/modules/auth/application/commands/registerUser.ts),
+[`authController.ts`](apps/api/src/modules/auth/infra/http/authController.ts),
+[`drizzleUserRepository.ts`](apps/api/src/modules/auth/infra/persistence/drizzleUserRepository.ts),
+[`drizzleAccountRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleAccountRepository.ts),
+[`cadastro/actions.ts`](apps/web/src/app/cadastro/actions.ts),
+[`cadastro/page.tsx`](apps/web/src/app/cadastro/page.tsx).
+Testes: [`register.e2e.ts`](apps/api/test/auth/register.e2e.ts), [`registration.spec.ts`](apps/web/e2e/registration.spec.ts).
+
+**Autenticação.** O login emite um JWT; o web grava o token no cookie `httpOnly` `gac_session`.
+[`authenticate.ts`](apps/api/src/modules/auth/application/commands/authenticate.ts),
+[`authController.ts`](apps/api/src/modules/auth/infra/http/authController.ts),
+[`authGuard.ts`](apps/api/src/modules/auth/infra/http/authGuard.ts),
+[`jwtTokenService.ts`](apps/api/src/modules/auth/infra/jwtTokenService.ts),
+[`login/actions.ts`](apps/web/src/app/login/actions.ts),
+[`session.ts`](apps/web/src/lib/session.ts).
+Testes: [`login.e2e.ts`](apps/api/test/auth/login.e2e.ts), [`login.spec.ts`](apps/web/e2e/login.spec.ts).
+
+**Enviar, receber e depositar.** A transferência move centavos entre duas contas `USER` em partidas dobradas; o destinatário é confirmado pelo `accountNumber`. Receber é ser o destino dessa transferência — o número da conta aparece na home. O depósito credita a conta a partir de `EXTERNAL_CASH`.
+Enviar: [`transferFunds.ts`](apps/api/src/modules/ledger/application/commands/transferFunds.ts),
+[`transferController.ts`](apps/api/src/modules/ledger/infra/http/transferController.ts),
+[`lookupRecipient.ts`](apps/api/src/modules/ledger/application/queries/lookupRecipient.ts),
+[`transferDialog.tsx`](apps/web/src/app/carteira/transferDialog.tsx),
+[`transferActions.ts`](apps/web/src/app/carteira/transferActions.ts),
+[`transfers.e2e.ts`](apps/api/test/ledger/transfers.e2e.ts).
+Receber: [`accountNumberLine.tsx`](apps/web/src/components/molecules/accountNumberLine.tsx).
+Depositar: [`depositFunds.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.ts),
+[`accountController.ts`](apps/api/src/modules/ledger/infra/http/accountController.ts),
+[`posting.ts`](apps/api/src/modules/ledger/domain/posting.ts),
+[`depositDialog.tsx`](apps/web/src/app/carteira/depositDialog.tsx),
+[`carteira/actions.ts`](apps/web/src/app/carteira/actions.ts),
+[`depositFunds.spec.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.spec.ts).
+
+**Saldo na transferência e depósito com saldo negativo.** Antes de transferir, `TransferFunds` confere o saldo depois do `FOR UPDATE` e lança `InsufficientFundsError` se não houver fundos. O depósito soma o valor ao saldo atual: em `post`, `balanceAfter` é `previous + amount`, inclusive quando `previous` é negativo.
+[`transferFunds.ts`](apps/api/src/modules/ledger/application/commands/transferFunds.ts),
+[`insufficientFundsError.ts`](apps/api/src/modules/ledger/domain/errors/insufficientFundsError.ts),
+[`drizzleLedgerRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleLedgerRepository.ts),
+[`depositFunds.spec.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.spec.ts) (caso “adds the amount to a negative account balance”),
+[`carteira.spec.ts`](apps/web/e2e/carteira.spec.ts).
+
+**Devolução (refund).** Por solicitação do usuário, depois que a movimentação foi concluída, `POST /accounts/me/transactions/:id/refund` executa `RefundTransaction` e cria uma transação `REFUND` com lançamentos opostos (depósito: o depositante; transferência: o destinatário). O débito e o crédito de cada operação entram na mesma `UnitOfWork`: ou os dois lançamentos são gravados, ou a transação inteira é desfeita, o que evita um lançamento parcial. Na interface, o botão é Devolver e o lançamento aparece como **Devolução**.
+[`refundTransaction.ts`](apps/api/src/modules/ledger/application/commands/refundTransaction.ts),
+[`refundController.ts`](apps/api/src/modules/ledger/infra/http/refundController.ts),
+[`unitOfWork.ts`](apps/api/src/shared/application/ports/unitOfWork.ts),
+[`refundDialog.tsx`](apps/web/src/app/carteira/refundDialog.tsx),
+[`refundActions.ts`](apps/web/src/app/carteira/refundActions.ts),
+[`refunds.e2e.ts`](apps/api/test/ledger/refunds.e2e.ts).
+
+**Reversão por inconsistência (reversal).** Em caso de inconsistência, o sistema reverte sozinho, depois da liquidação — como no [artigo da GoCardless](https://gocardless.com/en-us/guides/posts/difference-between-refund-and-reversal-transaction): refund é pedido por quem recebeu, depois de concluído (nossa Devolução); reversal é o sistema desfazendo por erro ou falha. Uma transferência para a conta de teste `99999999-9` debita o remetente, responde `201` com `status: "PENDING_SETTLEMENT"` e já aparece no extrato (com o status “Em liquidação”). Cerca de 4 segundos depois (`SIMULATED_SETTLEMENT_DELAY_MS`), a etapa de liquidação (`TransferSettlement`) falha de propósito. `ReverseInconsistentTransfer` então cria, em outra `UnitOfWork`, um `REVERSAL` com `reason: "inconsistency"` e `initiatedBy: "system"`, publica `account.updated` e o valor volta para a conta. É idempotente e não tem endpoint: só o sistema o dispara. No extrato o lançamento passa a **Revertida** e o reversal aparece como **Reversal**, em amarelo.
+[`reverseInconsistentTransfer.ts`](apps/api/src/modules/ledger/application/commands/reverseInconsistentTransfer.ts),
+[`simulatedTransferSettlement.ts`](apps/api/src/modules/ledger/infra/settlement/simulatedTransferSettlement.ts),
+[`delayedSettlementScheduler.ts`](apps/api/src/modules/ledger/infra/settlement/delayedSettlementScheduler.ts),
+[`simulatedFailureAccount.ts`](apps/api/src/modules/ledger/domain/simulatedFailureAccount.ts),
+[`accountEventToastMessage.ts`](apps/web/src/lib/accountEventToastMessage.ts),
+[`inconsistencyReversals.e2e.ts`](apps/api/test/ledger/inconsistencyReversals.e2e.ts).
+
+**Diferenciais.** [Docker Compose](docker-compose.yml); testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`; este README; observabilidade em [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts) e logs com `x-correlation-id` em [`appModule.ts`](apps/api/src/appModule.ts); Server Actions em cadastro, login, depósito, transferência e devolução.
+
+## 🔭 Implementações futuras
+
+- **Fila assíncrona.** BullMQ + Redis para tarefas em segundo plano, como notificações e conciliação — hoje essas ações rodam no pedido HTTP, sem fila.
+- **SSE em várias réplicas.** O publisher atual (`InProcessAccountEventPublisher`) fica em memória no mesmo processo. Para várias instâncias da API, os eventos precisariam ser distribuídos com `LISTEN`/`NOTIFY` do Postgres (ou Redis pub/sub).
+- **Chaves Pix.** Ainda não há cadastro nem pagamento por chave Pix; no depósito, Pix entra só como metadado do método, sem gateway.
+- **Recuperação de senha.** Não há fluxo de “esqueci a senha” ou redefinição.
+- **Refresh token.** A sessão usa um único JWT no cookie `gac_session`; não há refresh token.
+- **Rate limiting.** Não há limite de requisições nas rotas de autenticação ou nas operações da carteira.
+- **Conciliação e reversão administrativa.** A reversão por inconsistência hoje é demonstrada com a conta `99999999-9`: a liquidação roda uns 4 segundos depois, no mesmo processo, com `setTimeout`. Se o processo cair entre a transferência e a reversão, um novo envio com a mesma `Idempotency-Key` reagenda a liquidação (o índice único de `reversal_of` impede duplicata). Faltam um outbox com job de conciliação, que encontre transferências não liquidadas, e uma reversão disparada por um operador.
+
+## 👨‍💻 Contribuidores
+|Autor|
+|--|
+|[<img src="https://github.com/hallancosta.png" width="115"><br><div align="center"><sub>@HallanCosta</sub></div>](https://github.com/hallancosta)|
+
+⭐ Se este projeto lhe foi útil, considere dar uma estrela ao repositório!
