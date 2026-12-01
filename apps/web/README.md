@@ -12,7 +12,7 @@ src/components/
   molecules/   # átomos combinados: input, checkbox, topbarBrand, topbarFrame, authCardHeader, quickActionButton, accountNumberLine, accountUserMenu, deposit fields, transferAccountField
   organisms/   # blocos maiores: publicTopbar, accountBalanceCard, recentMovements
   templates/   # molduras de página que recebem o conteúdo por `children`: authShell, accountShell
-src/app/       # páginas (rotas) e componentes específicos de cada rota (ex.: `login/loginForm.tsx`, `carteira/depositDialog.tsx`, `carteira/transferDialog.tsx`, `carteira/reversalDialog.tsx`, `carteira/events/route.ts`, `carteira/extrato/`)
+src/app/       # páginas (rotas) e componentes específicos de cada rota (ex.: `login/loginForm.tsx`, `carteira/depositDialog.tsx`, `carteira/transferDialog.tsx`, `carteira/refundDialog.tsx`, `carteira/events/route.ts`, `carteira/extrato/`)
 ```
 
 Regras de importação (uma camada nunca importa uma acima dela):

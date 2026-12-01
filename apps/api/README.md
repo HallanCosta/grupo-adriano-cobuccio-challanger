@@ -22,13 +22,13 @@ O cliente deve enviar o header `Idempotency-Key`. Uma retentativa com a mesma ch
 
 `GET /accounts/me` devolve o saldo atual (o último `balance_after`), o `accountNumber` e as 6 movimentações mais recentes da conta do usuário autenticado.
 
-`GET /accounts/me/transactions` devolve o extrato completo em páginas, mais recentes primeiro, com paginação por cursor (`created_at` e `id` internos, sem offset). A query aceita `cursor` (opaco, obtido em `nextCursor`) e `limit` (padrão 20, máximo 50). Cada item usa os mesmos campos da lista de `GET /accounts/me` (`reversed`, `reversible`, `reversalOf`, `originalType` e contrapartes). Quando não há mais itens, `nextCursor` é `null`.
+`GET /accounts/me/transactions` devolve o extrato completo em páginas, mais recentes primeiro, com paginação por cursor (`created_at` e `id` internos, sem offset). A query aceita `cursor` (opaco, obtido em `nextCursor`) e `limit` (padrão 20, máximo 50). Cada item usa os mesmos campos da lista de `GET /accounts/me` (`refunded`, `reversed`, `refundable`, `reversalOf`, `originalType` e contrapartes). Quando não há mais itens, `nextCursor` é `null`.
 
 A transferência interna (`GET /accounts/lookup` e `POST /accounts/me/transfers`) move centavos entre duas contas `USER`, em uma transação `TRANSFER` com dois lançamentos opostos. O destinatário é identificado pelo `accountNumber`. A consulta devolve o nome completo do destinatário (por exemplo `Maria Silva`) para confirmação. Transferência para a própria conta, conta inexistente ou saldo insuficiente são recusadas; o saldo é conferido dentro da transação, depois de bloquear as duas contas com `FOR UPDATE` na ordem do `id` interno. A mesma `Idempotency-Key` com o mesmo payload reexecuta o resultado original; com payload diferente responde 409.
 
-A devolução (`POST /accounts/me/transactions/:id/reversal`) cria uma transação `REVERSAL` com lançamentos opostos aos da original, ligada por `reversal_of` (único: cada movimentação é devolvida no máximo uma vez). Quem pode devolver: no depósito, o depositante; na transferência, o destinatário (não o remetente). Uma `REVERSAL` não pode ser devolvida. O cliente envia `Idempotency-Key`; a mesma chave e o mesmo payload reexecutam o resultado original; com payload diferente a API responde 409.
+A devolução (`POST /accounts/me/transactions/:id/refund`) cria uma transação `REFUND` com lançamentos opostos aos da original, ligada por `reversal_of` (o vínculo com a transação original, único: cada movimentação é compensada no máximo uma vez). Quem pode devolver: no depósito, o depositante; na transferência, o destinatário (não o remetente). Uma `REFUND` não pode ser devolvida; uma movimentação já devolvida responde 409 `ALREADY_REFUNDED`. O cliente envia `Idempotency-Key`; a mesma chave e o mesmo payload reexecutam o resultado original; com payload diferente a API responde 409.
 
-Uma devolução de depósito pode deixar o saldo negativo. A devolução de transferência é iniciada pelo destinatário e também pode deixar o saldo dele negativo quando ele já tiver usado o valor: o desafio já trata saldo negativo como estado válido (um depósito soma a um saldo negativo), então a API não recusa a devolução por saldo insuficiente. As contas envolvidas são bloqueadas com `FOR UPDATE` na ordem do `id` interno. `GET /accounts/me` marca a original com `reversed` e `reversible` (depósito do titular ou transferência recebida, ainda não devolvida), e a devolução traz `reversalOf` e `originalType`.
+Uma devolução de depósito pode deixar o saldo negativo. A devolução de transferência é iniciada pelo destinatário e também pode deixar o saldo dele negativo quando ele já tiver usado o valor: o desafio já trata saldo negativo como estado válido (um depósito soma a um saldo negativo), então a API não recusa a devolução por saldo insuficiente. As contas envolvidas são bloqueadas com `FOR UPDATE` na ordem do `id` interno. `GET /accounts/me` marca a original com `refunded` e `refundable` (depósito do titular ou transferência recebida, ainda não compensada), e a devolução traz `reversalOf` e `originalType`.
 
 ## Atualizações em tempo real (SSE)
 
@@ -36,7 +36,7 @@ Uma devolução de depósito pode deixar o saldo negativo. A devolução de tran
 
 - o titular, em um depósito concluído;
 - remetente e destinatário, em uma transferência concluída;
-- as contas de usuário envolvidas, em uma devolução de depósito ou de transferência.
+- as contas de usuário envolvidas, em uma devolução (`REFUND`) de depósito ou de transferência.
 
 O payload traz o tipo da transação, o valor em centavos inteiros (com sinal para aquela conta) e o nome completo da contraparte, quando houver. Um evento `ready` marca o momento em que a inscrição já está ativa; um `heartbeat` a cada ~25s evita que a conexão ociosa seja fechada. A inscrição é removida quando o cliente desconecta.
 

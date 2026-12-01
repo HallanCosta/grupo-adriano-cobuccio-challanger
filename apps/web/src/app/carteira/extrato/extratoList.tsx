@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { MovementRow } from "@/components/molecules/movementRow";
 import type { AccountTransaction } from "@/lib/accountTypes";
-import { ReversalDialog } from "@/app/carteira/reversalDialog";
+import { RefundDialog } from "@/app/carteira/refundDialog";
 import { loadExtratoPage } from "./actions";
 
 type ExtratoListProps = {
@@ -46,9 +46,9 @@ export const ExtratoList = ({
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reversalTarget, setReversalTarget] =
+  const [refundTarget, setRefundTarget] =
     useState<AccountTransaction | null>(null);
-  const [reversalInstance, setReversalInstance] = useState(0);
+  const [refundInstance, setRefundInstance] = useState(0);
   const [previousInitialTransactions, setPreviousInitialTransactions] =
     useState(initialTransactions);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -60,12 +60,12 @@ export const ExtratoList = ({
     );
   }
 
-  const handleReverse = (transaction: AccountTransaction) => {
-    setReversalInstance((current) => current + 1);
-    setReversalTarget(transaction);
+  const handleRefund = (transaction: AccountTransaction) => {
+    setRefundInstance((current) => current + 1);
+    setRefundTarget(transaction);
   };
 
-  const handleCloseReversal = () => setReversalTarget(null);
+  const handleCloseRefund = () => setRefundTarget(null);
 
   const handleLoadMore = useCallback(async () => {
     if (!nextCursor || isLoading) {
@@ -142,7 +142,7 @@ export const ExtratoList = ({
               <MovementRow
                 key={transaction.id}
                 transaction={transaction}
-                onReverse={handleReverse}
+                onRefund={handleRefund}
               />
             ))}
           </ul>
@@ -176,10 +176,10 @@ export const ExtratoList = ({
         ) : null}
       </section>
 
-      <ReversalDialog
-        key={reversalInstance}
-        transaction={reversalTarget}
-        onClose={handleCloseReversal}
+      <RefundDialog
+        key={refundInstance}
+        transaction={refundTarget}
+        onClose={handleCloseRefund}
       />
     </main>
   );

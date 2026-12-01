@@ -1,4 +1,4 @@
-export type ReversalReceipt = {
+export type RefundReceipt = {
   id: string;
   amount: number;
   originalId: string;
@@ -10,9 +10,9 @@ export type ReversalReceipt = {
   createdAt: string;
 };
 
-export type ReversalState =
+export type RefundState =
   | { status: "idle" }
   | { status: "error"; message: string }
-  | { status: "success"; reversal: ReversalReceipt };
+  | { status: "success"; refund: RefundReceipt };
 
-export const initialReversalState: ReversalState = { status: "idle" };
+export const initialRefundState: RefundState = { status: "idle" };

@@ -177,7 +177,7 @@ class FakeLedgerRepository extends LedgerRepository {
     );
   }
 
-  async findReversalOf(originalPublicId: string, tx?: TransactionContext) {
+  async findCompensationOf(originalPublicId: string, tx?: TransactionContext) {
     return (
       this.store(tx).transactions.find(
         (item) => item.reversalOf === originalPublicId,
@@ -206,8 +206,15 @@ class FakeLedgerRepository extends LedgerRepository {
         balanceAfter: entry.balanceAfter,
         createdAt: transaction.createdAt,
         reversalOf: transaction.reversalOf,
+        refunded: this.store(tx).transactions.some(
+          (item) =>
+            item.reversalOf === transaction.publicId &&
+            item.type === 'REFUND',
+        ),
         reversed: this.store(tx).transactions.some(
-          (item) => item.reversalOf === transaction.publicId,
+          (item) =>
+            item.reversalOf === transaction.publicId &&
+            item.type === 'REVERSAL',
         ),
       });
       if (movements.length === limit) {

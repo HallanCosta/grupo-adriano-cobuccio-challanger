@@ -9,26 +9,26 @@ import {
   type AccountTransaction,
 } from "@/lib/accountTypes";
 import { formatBrlFromCents, formatReceiptDate } from "@/lib/money";
-import { reverseTransaction } from "./reversalActions";
-import { initialReversalState } from "./reversalState";
+import { refundTransaction } from "./refundActions";
+import { initialRefundState } from "./refundState";
 
-type ReversalDialogProps = {
+type RefundDialogProps = {
   transaction: AccountTransaction | null;
   onClose: () => void;
 };
 
-export const ReversalDialog = ({
+export const RefundDialog = ({
   transaction,
   onClose,
-}: ReversalDialogProps) => {
+}: RefundDialogProps) => {
   if (!transaction) return null;
 
   return (
-    <ReversalDialogContent transaction={transaction} onClose={onClose} />
+    <RefundDialogContent transaction={transaction} onClose={onClose} />
   );
 };
 
-const ReversalDialogContent = ({
+const RefundDialogContent = ({
   transaction,
   onClose,
 }: {
@@ -37,8 +37,8 @@ const ReversalDialogContent = ({
 }) => {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(
-    reverseTransaction,
-    initialReversalState,
+    refundTransaction,
+    initialRefundState,
   );
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const succeeded = state.status === "success";
@@ -69,7 +69,7 @@ const ReversalDialogContent = ({
   const absoluteAmount = Math.abs(transaction.amount);
   const balanceAfter =
     state.status === "success"
-      ? state.reversal.balanceAfter
+      ? state.refund.balanceAfter
       : transaction.balanceAfter - transaction.amount;
 
   return (
@@ -80,12 +80,12 @@ const ReversalDialogContent = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="reversal-dialog-title"
+        aria-labelledby="refund-dialog-title"
         className="w-full max-w-md rounded-t-2xl border border-navy-card-border bg-navy-card p-5 shadow-[0_30px_80px_rgba(0,0,0,0.35)] sm:rounded-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <h2
-            id="reversal-dialog-title"
+            id="refund-dialog-title"
             className="text-lg font-semibold text-white"
           >
             {title}
@@ -172,53 +172,53 @@ const ReversalDialogContent = ({
                 className="size-12 stroke-ok"
               />
               <p className="mt-3 text-3xl font-semibold text-ok tabular-nums">
-                {formatBrlFromCents(state.reversal.amount)}
+                {formatBrlFromCents(state.refund.amount)}
               </p>
             </div>
             <dl className="divide-y divide-navy-card-border rounded-xl border border-navy-card-border text-sm">
               <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <dt className="text-navy-muted">Tipo</dt>
                 <dd className="font-medium text-white">
-                  {state.reversal.originalType === "TRANSFER"
+                  {state.refund.originalType === "TRANSFER"
                     ? "Devolução de transferência"
                     : "Devolução de depósito"}
                 </dd>
               </div>
-              {state.reversal.method ? (
+              {state.refund.method ? (
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <dt className="text-navy-muted">Forma</dt>
                   <dd className="font-medium text-white">
-                    {state.reversal.method}
+                    {state.refund.method}
                   </dd>
                 </div>
               ) : null}
-              {state.reversal.counterpartyName ? (
+              {state.refund.counterpartyName ? (
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <dt className="text-navy-muted">Contraparte</dt>
                   <dd className="text-right font-medium text-white">
-                    {state.reversal.counterpartyName}
+                    {state.refund.counterpartyName}
                   </dd>
                 </div>
               ) : null}
               <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <dt className="text-navy-muted">Data</dt>
                 <dd className="font-medium text-white">
-                  {formatReceiptDate(state.reversal.createdAt)}
+                  {formatReceiptDate(state.refund.createdAt)}
                 </dd>
               </div>
               <div className="flex min-w-0 items-center justify-between gap-3 px-3 py-2.5">
                 <dt className="shrink-0 text-navy-muted">Comprovante</dt>
                 <dd
-                  data-testid="reversal-receipt-id"
+                  data-testid="refund-receipt-id"
                   className="min-w-0 overflow-x-auto font-mono text-[11px] font-medium whitespace-nowrap text-white sm:text-xs"
                 >
-                  {state.reversal.id}
+                  {state.refund.id}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <dt className="text-navy-muted">Saldo atual</dt>
                 <dd className="font-semibold text-white tabular-nums">
-                  {formatBrlFromCents(state.reversal.balanceAfter)}
+                  {formatBrlFromCents(state.refund.balanceAfter)}
                 </dd>
               </div>
             </dl>

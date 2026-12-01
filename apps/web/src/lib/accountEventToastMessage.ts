@@ -4,7 +4,7 @@ export type AccountUpdatedPayload = {
   type: "account.updated";
   accountPublicId: string;
   transactionPublicId: string;
-  transactionType: "DEPOSIT" | "TRANSFER" | "REVERSAL";
+  transactionType: "DEPOSIT" | "TRANSFER" | "REFUND";
   originalType?: "DEPOSIT" | "TRANSFER";
   amount: number;
   counterpartyName?: string;
@@ -14,7 +14,7 @@ export type AccountUpdatedPayload = {
 /**
  * Portuguese toast for an incoming account update. Returns null when the
  * movement is one the signed-in user just confirmed in a dialog (outgoing
- * transfer or a reversal they initiated), so we only refresh the page.
+ * transfer or a refund they initiated), so we only refresh the page.
  */
 export const accountEventToastMessage = (
   event: AccountUpdatedPayload,
@@ -27,7 +27,7 @@ export const accountEventToastMessage = (
   }
 
   if (
-    event.transactionType === "REVERSAL" &&
+    event.transactionType === "REFUND" &&
     event.originalType === "TRANSFER" &&
     event.amount > 0
   ) {
@@ -40,7 +40,7 @@ export const accountEventToastMessage = (
   }
 
   if (
-    event.transactionType === "REVERSAL" &&
+    event.transactionType === "REFUND" &&
     event.originalType === "DEPOSIT" &&
     event.amount < 0
   ) {

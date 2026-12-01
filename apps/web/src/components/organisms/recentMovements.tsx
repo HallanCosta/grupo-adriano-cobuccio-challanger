@@ -4,12 +4,12 @@ import type { AccountTransaction } from "@/lib/accountTypes";
 
 type RecentMovementsProps = {
   transactions: AccountTransaction[];
-  onReverse: (transaction: AccountTransaction) => void;
+  onRefund: (transaction: AccountTransaction) => void;
 };
 
 export const RecentMovements = ({
   transactions,
-  onReverse,
+  onRefund,
 }: RecentMovementsProps) => (
   <section
     aria-labelledby="movements-heading"
@@ -45,7 +45,7 @@ export const RecentMovements = ({
           <MovementRow
             key={transaction.id}
             transaction={transaction}
-            onReverse={onReverse}
+            onRefund={onRefund}
           />
         ))}
       </ul>

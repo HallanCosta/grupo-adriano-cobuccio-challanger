@@ -5,12 +5,14 @@ import {
 } from '@/shared/application/ports/unitOfWork.js';
 import type { Account } from '@/modules/ledger/domain/account.js';
 import { AccountType } from '@/modules/ledger/domain/accountType.js';
+import { AlreadyCompensatedError } from '@/modules/ledger/domain/errors/alreadyCompensatedError.js';
+import { AlreadyRefundedError } from '@/modules/ledger/domain/errors/alreadyRefundedError.js';
 import { AlreadyReversedError } from '@/modules/ledger/domain/errors/alreadyReversedError.js';
 import { IdempotencyKeyConflictError } from '@/modules/ledger/domain/errors/idempotencyKeyConflictError.js';
-import { ReversalNotAllowedError } from '@/modules/ledger/domain/errors/reversalNotAllowedError.js';
-import { ReversalNotSupportedError } from '@/modules/ledger/domain/errors/reversalNotSupportedError.js';
+import { RefundNotAllowedError } from '@/modules/ledger/domain/errors/refundNotAllowedError.js';
+import { RefundNotSupportedError } from '@/modules/ledger/domain/errors/refundNotSupportedError.js';
 import { TransactionNotFoundError } from '@/modules/ledger/domain/errors/transactionNotFoundError.js';
-import { hashReversalRequest } from '@/modules/ledger/domain/idempotency.js';
+import { hashRefundRequest } from '@/modules/ledger/domain/idempotency.js';
 import {
   ACCOUNT_UPDATED_EVENT,
   type AccountUpdatedEvent,
@@ -28,7 +30,7 @@ import {
 import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import { TransactionType } from '@/modules/ledger/domain/transactionType.js';
-import { ReverseTransaction } from './reverseTransaction.js';
+import { RefundTransaction } from './refundTransaction.js';
 
 type FakeTx = TransactionContext & { db: FakeDatabase };
 
@@ -145,7 +147,7 @@ class FakeLedgerRepository extends LedgerRepository {
       input.reversalOf &&
       db.transactions.some((item) => item.reversalOf === input.reversalOf)
     ) {
-      throw new AlreadyReversedError();
+      throw new AlreadyCompensatedError();
     }
     const now = new Date();
     const publicId = `txn_${randomUUIDv7()}`;
@@ -181,7 +183,7 @@ class FakeLedgerRepository extends LedgerRepository {
     );
   }
 
-  async findReversalOf(originalPublicId: string, tx?: TransactionContext) {
+  async findCompensationOf(originalPublicId: string, tx?: TransactionContext) {
     return (
       this.store(tx).transactions.find(
         (item) => item.reversalOf === originalPublicId,
@@ -210,8 +212,15 @@ class FakeLedgerRepository extends LedgerRepository {
         balanceAfter: entry.balanceAfter,
         createdAt: transaction.createdAt,
         reversalOf: transaction.reversalOf,
+        refunded: this.store(tx).transactions.some(
+          (item) =>
+            item.reversalOf === transaction.publicId &&
+            item.type === 'REFUND',
+        ),
         reversed: this.store(tx).transactions.some(
-          (item) => item.reversalOf === transaction.publicId,
+          (item) =>
+            item.reversalOf === transaction.publicId &&
+            item.type === 'REFUND',
         ),
       });
       if (movements.length === limit) {
@@ -302,7 +311,7 @@ class FakeAccountEventPublisher extends AccountEventPublisher {
   }
 }
 
-describe('ReverseTransaction', () => {
+describe('RefundTransaction', () => {
   const depositorId = randomUUID();
   const senderId = randomUUID();
   const recipientId = randomUUID();
@@ -312,12 +321,13 @@ describe('ReverseTransaction', () => {
   let source: Account;
   let destination: Account;
   let accountEvents: FakeAccountEventPublisher;
-  let reverseTransaction: ReverseTransaction;
+  let refundTransaction: RefundTransaction;
 
   const post = (
     type: Transaction['type'],
     entries: { account: Account; amount: bigint }[],
     metadata: Record<string, unknown> | null = null,
+    reversalOf: string | null = null,
   ): Transaction => {
     const now = new Date();
     const publicId = `txn_${randomUUIDv7()}`;
@@ -338,7 +348,7 @@ describe('ReverseTransaction', () => {
       publicId,
       type,
       metadata,
-      reversalOf: null,
+      reversalOf,
       entries: ledgerEntries,
       createdAt: now,
     };
@@ -382,7 +392,7 @@ describe('ReverseTransaction', () => {
     db.balances.set(source.publicId, 0n);
     db.balances.set(destination.publicId, 0n);
     accountEvents = new FakeAccountEventPublisher();
-    reverseTransaction = new ReverseTransaction(
+    refundTransaction = new RefundTransaction(
       new FakeUnitOfWork(db),
       new FakeAccountRepository(db),
       new FakeLedgerRepository(db),
@@ -391,7 +401,7 @@ describe('ReverseTransaction', () => {
     );
   });
 
-  it('reverses a deposit with opposite entries and may drive the balance negative', async () => {
+  it('refunds a deposit with opposite entries and may drive the balance negative', async () => {
     const deposit = post(
       TransactionType.DEPOSIT,
       [
@@ -400,10 +410,10 @@ describe('ReverseTransaction', () => {
       ],
       { method: 'Pix' },
     );
-    // Spend part of the deposit so the reversal goes negative.
+    // Spend part of the deposit so the refund goes negative.
     db.balances.set(depositor.publicId, 1_000n);
 
-    const result = await reverseTransaction.execute({
+    const result = await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-dep-1',
@@ -415,11 +425,13 @@ describe('ReverseTransaction', () => {
     expect(result.amount).toBe(4_000n);
     expect(result.accountPublicId).toBe(depositor.publicId);
     expect(result.accountBalanceAfter).toBe(-3_000n);
-    expect(result.transaction.type).toBe('REVERSAL');
+    expect(result.transaction.type).toBe('REFUND');
     expect(result.transaction.reversalOf).toBe(deposit.publicId);
     expect(result.transaction.metadata).toEqual({
       originalType: 'DEPOSIT',
       originalTransactionPublicId: deposit.publicId,
+      reason: 'user_request',
+      initiatedBy: 'user',
       method: 'Pix',
     });
     expect(result.transaction.entries).toEqual(
@@ -438,7 +450,7 @@ describe('ReverseTransaction', () => {
     expect(db.balances.get(depositor.publicId)).toBe(-3_000n);
   });
 
-  it('reverses a transfer even when the recipient no longer has the amount', async () => {
+  it('refunds a transfer even when the recipient no longer has the amount', async () => {
     db.balances.set(source.publicId, 2_500n);
     const transfer = post(
       TransactionType.TRANSFER,
@@ -455,7 +467,7 @@ describe('ReverseTransaction', () => {
     );
     db.balances.set(destination.publicId, 500n);
 
-    const result = await reverseTransaction.execute({
+    const result = await refundTransaction.execute({
       userId: recipientId,
       transactionPublicId: transfer.publicId,
       idempotencyKey: 'rev-trf-1',
@@ -469,6 +481,8 @@ describe('ReverseTransaction', () => {
     expect(result.transaction.metadata).toEqual({
       originalType: 'TRANSFER',
       originalTransactionPublicId: transfer.publicId,
+      reason: 'user_request',
+      initiatedBy: 'user',
       sourceAccountNumber: source.accountNumber,
       destinationAccountNumber: destination.accountNumber,
       sourceDisplayName: 'Hállan Costa',
@@ -476,7 +490,7 @@ describe('ReverseTransaction', () => {
     });
   });
 
-  it('rejects a second reversal of the same transaction', async () => {
+  it('rejects a second refund of the same transaction', async () => {
     const deposit = post(
       TransactionType.DEPOSIT,
       [
@@ -485,25 +499,105 @@ describe('ReverseTransaction', () => {
       ],
       { method: 'Pix' },
     );
-    await reverseTransaction.execute({
+    await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-1',
     });
 
     await expect(
-      reverseTransaction.execute({
+      refundTransaction.execute({
         userId: depositorId,
         transactionPublicId: deposit.publicId,
         idempotencyKey: 'rev-2',
       }),
-    ).rejects.toBeInstanceOf(AlreadyReversedError);
+    ).rejects.toBeInstanceOf(AlreadyRefundedError);
     expect(
-      db.transactions.filter((item) => item.type === 'REVERSAL'),
+      db.transactions.filter((item) => item.type === 'REFUND'),
     ).toHaveLength(1);
   });
 
-  it('rejects reversing a reversal itself', async () => {
+  it('rejects refunding a transfer the system already reversed', async () => {
+    const transfer = post(
+      TransactionType.TRANSFER,
+      [
+        { account: source, amount: -2_500n },
+        { account: destination, amount: 2_500n },
+      ],
+      { destinationAccountNumber: destination.accountNumber },
+    );
+    post(
+      TransactionType.REVERSAL,
+      [
+        { account: source, amount: 2_500n },
+        { account: destination, amount: -2_500n },
+      ],
+      { initiatedBy: 'system', reason: 'inconsistency' },
+      transfer.publicId,
+    );
+
+    await expect(
+      refundTransaction.execute({
+        userId: recipientId,
+        transactionPublicId: transfer.publicId,
+        idempotencyKey: 'rev-after-system',
+      }),
+    ).rejects.toBeInstanceOf(AlreadyReversedError);
+    expect(
+      db.transactions.filter((item) => item.type === 'REFUND'),
+    ).toHaveLength(0);
+  });
+
+  it('maps a lost race on the unique original link to the winner', async () => {
+    const transfer = post(
+      TransactionType.TRANSFER,
+      [
+        { account: source, amount: -2_500n },
+        { account: destination, amount: 2_500n },
+      ],
+      { destinationAccountNumber: destination.accountNumber },
+    );
+    // The system reversal committed first, but is not visible to this
+    // transaction's own lookup, so only the unique index catches the clash.
+    post(
+      TransactionType.REVERSAL,
+      [
+        { account: source, amount: 2_500n },
+        { account: destination, amount: -2_500n },
+      ],
+      { initiatedBy: 'system' },
+      transfer.publicId,
+    );
+    class RacingLedger extends FakeLedgerRepository {
+      override async findCompensationOf(
+        originalPublicId: string,
+        tx?: TransactionContext,
+      ) {
+        return tx ? null : super.findCompensationOf(originalPublicId, tx);
+      }
+
+      override async post(): Promise<Transaction> {
+        throw new AlreadyCompensatedError();
+      }
+    }
+    const racing = new RefundTransaction(
+      new FakeUnitOfWork(db),
+      new FakeAccountRepository(db),
+      new RacingLedger(db),
+      new FakeIdempotencyKeyRepository(db),
+      accountEvents,
+    );
+
+    await expect(
+      racing.execute({
+        userId: recipientId,
+        transactionPublicId: transfer.publicId,
+        idempotencyKey: 'rev-race',
+      }),
+    ).rejects.toBeInstanceOf(AlreadyReversedError);
+  });
+
+  it('rejects refunding a refund itself', async () => {
     const deposit = post(
       TransactionType.DEPOSIT,
       [
@@ -512,24 +606,24 @@ describe('ReverseTransaction', () => {
       ],
       { method: 'Pix' },
     );
-    const reversal = await reverseTransaction.execute({
+    const refund = await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-1',
     });
 
     await expect(
-      reverseTransaction.execute({
+      refundTransaction.execute({
         userId: depositorId,
-        transactionPublicId: reversal.transaction.publicId,
+        transactionPublicId: refund.transaction.publicId,
         idempotencyKey: 'rev-of-rev',
       }),
-    ).rejects.toBeInstanceOf(ReversalNotSupportedError);
+    ).rejects.toBeInstanceOf(RefundNotSupportedError);
   });
 
   it('rejects an unknown transaction', async () => {
     await expect(
-      reverseTransaction.execute({
+      refundTransaction.execute({
         userId: depositorId,
         transactionPublicId: `txn_${randomUUIDv7()}`,
         idempotencyKey: 'rev-missing',
@@ -538,7 +632,7 @@ describe('ReverseTransaction', () => {
     expect(db.keys).toHaveLength(0);
   });
 
-  it('rejects a transfer reversal started by the sender', async () => {
+  it('rejects a transfer refund started by the sender', async () => {
     const transfer = post(
       TransactionType.TRANSFER,
       [
@@ -554,18 +648,18 @@ describe('ReverseTransaction', () => {
     );
 
     await expect(
-      reverseTransaction.execute({
+      refundTransaction.execute({
         userId: senderId,
         transactionPublicId: transfer.publicId,
         idempotencyKey: 'rev-other',
       }),
-    ).rejects.toBeInstanceOf(ReversalNotAllowedError);
+    ).rejects.toBeInstanceOf(RefundNotAllowedError);
     expect(db.transactions).toHaveLength(1);
     expect(db.balances.get(source.publicId)).toBe(-1_000n);
     expect(db.balances.get(destination.publicId)).toBe(1_000n);
   });
 
-  it('returns the original reversal on an idempotent retry', async () => {
+  it('returns the original refund on an idempotent retry', async () => {
     const deposit = post(
       TransactionType.DEPOSIT,
       [
@@ -579,16 +673,16 @@ describe('ReverseTransaction', () => {
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-idem',
     };
-    const first = await reverseTransaction.execute(input);
-    const second = await reverseTransaction.execute(input);
+    const first = await refundTransaction.execute(input);
+    const second = await refundTransaction.execute(input);
 
     expect(second.replayed).toBe(true);
     expect(second.transaction.publicId).toBe(first.transaction.publicId);
     expect(second.accountBalanceAfter).toBe(first.accountBalanceAfter);
     expect(
-      db.transactions.filter((item) => item.type === 'REVERSAL'),
+      db.transactions.filter((item) => item.type === 'REFUND'),
     ).toHaveLength(1);
-    expect(hashReversalRequest(deposit.publicId)).toHaveLength(64);
+    expect(hashRefundRequest(deposit.publicId)).toHaveLength(64);
   });
 
   it('rejects the same idempotency key with a different payload', async () => {
@@ -608,25 +702,25 @@ describe('ReverseTransaction', () => {
       ],
       { method: 'Pix' },
     );
-    await reverseTransaction.execute({
+    await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: first.publicId,
       idempotencyKey: 'shared',
     });
 
     await expect(
-      reverseTransaction.execute({
+      refundTransaction.execute({
         userId: depositorId,
         transactionPublicId: second.publicId,
         idempotencyKey: 'shared',
       }),
     ).rejects.toBeInstanceOf(IdempotencyKeyConflictError);
     expect(
-      db.transactions.filter((item) => item.type === 'REVERSAL'),
+      db.transactions.filter((item) => item.type === 'REFUND'),
     ).toHaveLength(1);
   });
 
-  it('publishes account.updated only to the depositor for a deposit reversal', async () => {
+  it('publishes account.updated only to the depositor for a deposit refund', async () => {
     const deposit = post(
       TransactionType.DEPOSIT,
       [
@@ -636,7 +730,7 @@ describe('ReverseTransaction', () => {
       { method: 'Pix' },
     );
 
-    const result = await reverseTransaction.execute({
+    const result = await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-dep-events',
@@ -647,7 +741,7 @@ describe('ReverseTransaction', () => {
         type: ACCOUNT_UPDATED_EVENT,
         accountPublicId: depositor.publicId,
         transactionPublicId: result.transaction.publicId,
-        transactionType: 'REVERSAL',
+        transactionType: 'REFUND',
         originalType: 'DEPOSIT',
         amount: -4_000,
         method: 'Pix',
@@ -655,7 +749,7 @@ describe('ReverseTransaction', () => {
     ]);
   });
 
-  it('publishes account.updated to both sides of a transfer reversal', async () => {
+  it('publishes account.updated to both sides of a transfer refund', async () => {
     const transfer = post(
       TransactionType.TRANSFER,
       [
@@ -670,7 +764,7 @@ describe('ReverseTransaction', () => {
       },
     );
 
-    const result = await reverseTransaction.execute({
+    const result = await refundTransaction.execute({
       userId: recipientId,
       transactionPublicId: transfer.publicId,
       idempotencyKey: 'rev-trf-events',
@@ -681,7 +775,7 @@ describe('ReverseTransaction', () => {
         type: ACCOUNT_UPDATED_EVENT,
         accountPublicId: source.publicId,
         transactionPublicId: result.transaction.publicId,
-        transactionType: 'REVERSAL',
+        transactionType: 'REFUND',
         originalType: 'TRANSFER',
         amount: 1_500,
         counterpartyName: 'Maria Silva',
@@ -690,7 +784,7 @@ describe('ReverseTransaction', () => {
         type: ACCOUNT_UPDATED_EVENT,
         accountPublicId: destination.publicId,
         transactionPublicId: result.transaction.publicId,
-        transactionType: 'REVERSAL',
+        transactionType: 'REFUND',
         originalType: 'TRANSFER',
         amount: -1_500,
         counterpartyName: 'Hállan Costa',
@@ -698,7 +792,7 @@ describe('ReverseTransaction', () => {
     ]);
   });
 
-  it('does not publish account.updated when the reversal is replayed', async () => {
+  it('does not publish account.updated when the refund is replayed', async () => {
     const deposit = post(
       TransactionType.DEPOSIT,
       [
@@ -707,14 +801,14 @@ describe('ReverseTransaction', () => {
       ],
       { method: 'Pix' },
     );
-    await reverseTransaction.execute({
+    await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-replay',
     });
     accountEvents.events.length = 0;
 
-    const second = await reverseTransaction.execute({
+    const second = await refundTransaction.execute({
       userId: depositorId,
       transactionPublicId: deposit.publicId,
       idempotencyKey: 'rev-replay',

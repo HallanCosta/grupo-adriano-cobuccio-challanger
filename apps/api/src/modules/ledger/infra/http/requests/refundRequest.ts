@@ -4,7 +4,7 @@ import {
   publicIdPattern,
 } from '@/modules/ledger/domain/publicId.js';
 
-export const reversalParamsSchema = z.object({
+export const refundParamsSchema = z.object({
   transactionId: z
     .string()
     .regex(
@@ -13,4 +13,4 @@ export const reversalParamsSchema = z.object({
     ),
 });
 
-export type ReversalParams = z.infer<typeof reversalParamsSchema>;
+export type RefundParams = z.infer<typeof refundParamsSchema>;

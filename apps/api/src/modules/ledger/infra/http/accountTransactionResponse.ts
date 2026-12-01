@@ -12,8 +12,12 @@ export type AccountTransactionResponse = {
   counterpartyAccountNumber?: string;
   originalType?: string;
   reversalOf?: string;
+  /** The original was refunded by a user (Devolução). */
+  refunded: boolean;
+  /** The original was reversed by the system (Reversal, inconsistency). */
   reversed: boolean;
-  reversible: boolean;
+  /** The recipient can still refund this movement (Devolver). */
+  refundable: boolean;
   createdAt: string;
 };
 
@@ -41,8 +45,9 @@ export const toAccountTransactionResponse = (
       : {}),
     ...(originalType ? { originalType } : {}),
     ...(movement.reversalOf ? { reversalOf: movement.reversalOf } : {}),
+    refunded: movement.refunded,
     reversed: movement.reversed,
-    reversible: isReversibleMovement(movement),
+    refundable: isRefundableMovement(movement),
     createdAt: movement.createdAt.toISOString(),
   };
 };
@@ -73,7 +78,7 @@ const counterpartyFrom = (movement: {
       ),
     };
   }
-  if (movement.type === 'REVERSAL') {
+  if (movement.type === 'REFUND' || movement.type === 'REVERSAL') {
     // Opposite of the original transfer signs: money returning to the
     // sender still names the original destination.
     const returningToSender = movement.amount > 0n;
@@ -93,12 +98,13 @@ const counterpartyFrom = (movement: {
   return {};
 };
 
-const isReversibleMovement = (movement: {
+const isRefundableMovement = (movement: {
   type: string;
   amount: bigint;
+  refunded: boolean;
   reversed: boolean;
 }): boolean => {
-  if (movement.reversed) {
+  if (movement.refunded || movement.reversed) {
     return false;
   }
   if (movement.type === 'DEPOSIT') {

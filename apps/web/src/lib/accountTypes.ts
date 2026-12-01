@@ -15,8 +15,12 @@ export type AccountTransaction = {
   counterpartyAccountNumber?: string;
   originalType?: string;
   reversalOf?: string;
+  /** The user refunded this movement (Devolução). */
+  refunded: boolean;
+  /** The system reversed this movement after an inconsistency (Reversal). */
   reversed: boolean;
-  reversible: boolean;
+  /** The recipient can still refund this movement (Devolver). */
+  refundable: boolean;
   createdAt: string;
 };
 
@@ -45,7 +49,7 @@ export const movementTitle = (transaction: AccountTransaction): string => {
     }
     return name ? `Transferência de ${name}` : "Transferência recebida";
   }
-  if (transaction.type === "REVERSAL") {
+  if (transaction.type === "REFUND") {
     if (transaction.originalType === "DEPOSIT" || transaction.method) {
       return transaction.method
         ? `Devolução de depósito via ${transaction.method}`
@@ -65,6 +69,6 @@ export const movementTitle = (transaction: AccountTransaction): string => {
 export const movementKindLabel = (type: string): string => {
   if (type === "DEPOSIT") return "Depósito";
   if (type === "TRANSFER") return "Transferência";
-  if (type === "REVERSAL") return "Devolução";
+  if (type === "REFUND") return "Devolução";
   return type;
 };

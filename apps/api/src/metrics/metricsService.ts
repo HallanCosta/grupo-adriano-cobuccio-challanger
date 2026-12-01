@@ -17,8 +17,8 @@ export class MetricsService implements OnModuleInit {
   readonly transfersTotal: Counter<'outcome'>;
   readonly transferAmountCentsTotal: Counter;
   readonly transferLookupsTotal: Counter<'outcome'>;
-  readonly reversalsTotal: Counter<'outcome' | 'original_type'>;
-  readonly reversalAmountCentsTotal: Counter;
+  readonly refundsTotal: Counter<'outcome' | 'original_type'>;
+  readonly refundAmountCentsTotal: Counter;
   readonly sseConnectionsOpen: Gauge;
   readonly sseEventsSentTotal: Counter<'event'>;
 
@@ -58,18 +58,19 @@ export class MetricsService implements OnModuleInit {
       registers: [this.register],
     });
 
-    this.reversalsTotal = new Counter({
-      name: 'ledger_reversals_total',
-      help: 'Total de devoluções de depósito ou transferência, por resultado e tipo original',
+    this.refundsTotal = new Counter({
+      name: 'ledger_refunds_total',
+      help: 'Total de devoluções (refund) pedidas pelo usuário, por resultado e tipo original',
       labelNames: ['outcome', 'original_type'],
       registers: [this.register],
     });
 
-    this.reversalAmountCentsTotal = new Counter({
-      name: 'ledger_reversal_amount_cents_total',
-      help: 'Soma dos valores devolvidos com sucesso, em centavos (sem replays)',
+    this.refundAmountCentsTotal = new Counter({
+      name: 'ledger_refund_amount_cents_total',
+      help: 'Soma dos valores devolvidos a pedido do usuário, em centavos (sem replays)',
       registers: [this.register],
     });
+
 
     this.sseConnectionsOpen = new Gauge({
       name: 'sse_connections_open',
@@ -96,19 +97,20 @@ export class MetricsService implements OnModuleInit {
     this.transferLookupsTotal.inc({ outcome });
   }
 
-  recordReversal(
+  recordRefund(
     outcome: string,
     originalType?: string,
     amountCents?: number,
   ): void {
-    this.reversalsTotal.inc({
+    this.refundsTotal.inc({
       outcome,
       original_type: originalType ?? 'unknown',
     });
     if (outcome === 'success' && amountCents !== undefined) {
-      this.reversalAmountCentsTotal.inc(amountCents);
+      this.refundAmountCentsTotal.inc(amountCents);
     }
   }
+
 
   incrementSseConnections(): void {
     this.sseConnectionsOpen.inc();

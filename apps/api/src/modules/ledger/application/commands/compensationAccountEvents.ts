@@ -7,8 +7,9 @@ import {
 } from '@/modules/ledger/domain/accountUpdatedEvent.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import {
+  isCompensationType,
   TransactionType,
-  type ReversibleTransactionType,
+  type CompensableTransactionType,
 } from '@/modules/ledger/domain/transactionType.js';
 
 const metadataString = (
@@ -19,8 +20,8 @@ const metadataString = (
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 };
 
-const reversalCounterpartyName = (
-  originalType: ReversibleTransactionType,
+const compensationCounterpartyName = (
+  originalType: CompensableTransactionType,
   amount: bigint,
   metadata: Record<string, unknown> | null,
 ): string | undefined => {
@@ -34,12 +35,15 @@ const reversalCounterpartyName = (
   );
 };
 
-/** Builds `account.updated` events for the USER accounts in a committed reversal. */
-export const reversalAccountEvents = (
+/** Builds `account.updated` events for the USER accounts in a committed refund or reversal. */
+export const compensationAccountEvents = (
   transaction: Transaction,
   accounts: Account[],
-  originalType: ReversibleTransactionType,
+  originalType: CompensableTransactionType,
 ): AccountUpdatedEvent[] => {
+  if (!isCompensationType(transaction.type)) {
+    throw new Error('Expected a REFUND or REVERSAL transaction');
+  }
   const events: AccountUpdatedEvent[] = [];
   const method = metadataString(transaction.metadata, 'method');
   for (const account of accounts) {
@@ -52,7 +56,7 @@ export const reversalAccountEvents = (
     if (!entry) {
       continue;
     }
-    const counterpartyName = reversalCounterpartyName(
+    const counterpartyName = compensationCounterpartyName(
       originalType,
       entry.amount,
       transaction.metadata,
@@ -61,7 +65,7 @@ export const reversalAccountEvents = (
       type: ACCOUNT_UPDATED_EVENT,
       accountPublicId: account.publicId,
       transactionPublicId: transaction.publicId,
-      transactionType: TransactionType.REVERSAL,
+      transactionType: transaction.type,
       originalType,
       amount: amountToCentsNumber(entry.amount),
       ...(counterpartyName ? { counterpartyName } : {}),

@@ -7,7 +7,7 @@ import { AccountBalanceCard } from "@/components/organisms/accountBalanceCard";
 import { RecentMovements } from "@/components/organisms/recentMovements";
 import type { AccountOverview, AccountTransaction } from "@/lib/accountTypes";
 import { DepositDialog } from "./depositDialog";
-import { ReversalDialog } from "./reversalDialog";
+import { RefundDialog } from "./refundDialog";
 import { TransferDialog } from "./transferDialog";
 
 const HIDE_BALANCE_KEY = "gac_hide_balance";
@@ -47,9 +47,9 @@ export const AccountHome = ({
   const [depositInstance, setDepositInstance] = useState(0);
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferInstance, setTransferInstance] = useState(0);
-  const [reversalTarget, setReversalTarget] =
+  const [refundTarget, setRefundTarget] =
     useState<AccountTransaction | null>(null);
-  const [reversalInstance, setReversalInstance] = useState(0);
+  const [refundInstance, setRefundInstance] = useState(0);
 
   const handleToggleHidden = () => {
     const next = !hidden;
@@ -76,12 +76,12 @@ export const AccountHome = ({
     handleOpenDeposit();
   };
 
-  const handleOpenReversal = (transaction: AccountTransaction) => {
-    setReversalInstance((current) => current + 1);
-    setReversalTarget(transaction);
+  const handleOpenRefund = (transaction: AccountTransaction) => {
+    setRefundInstance((current) => current + 1);
+    setRefundTarget(transaction);
   };
 
-  const handleCloseReversal = () => setReversalTarget(null);
+  const handleCloseRefund = () => setRefundTarget(null);
 
   return (
     <main className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-6 px-4 py-6 sm:py-8">
@@ -106,7 +106,7 @@ export const AccountHome = ({
 
       <RecentMovements
         transactions={account.transactions}
-        onReverse={handleOpenReversal}
+        onRefund={handleOpenRefund}
       />
 
       <DepositDialog
@@ -124,10 +124,10 @@ export const AccountHome = ({
         onDeposit={handleDepositFromTransfer}
       />
 
-      <ReversalDialog
-        key={reversalInstance}
-        transaction={reversalTarget}
-        onClose={handleCloseReversal}
+      <RefundDialog
+        key={refundInstance}
+        transaction={refundTarget}
+        onClose={handleCloseRefund}
       />
     </main>
   );
