@@ -555,7 +555,8 @@ describe('accounts (e2e)', () => {
     );
 
     const stored = await db.query<{ account_number: string; type: string }>(
-      'SELECT account_number, type FROM accounts',
+      // The reserved FAILURE_SIMULATION account (99999999-9) is not generated.
+      "SELECT account_number, type FROM accounts WHERE type <> 'FAILURE_SIMULATION'",
     );
     const numbers = stored.rows.map((row) => row.account_number);
     expect(numbers).toHaveLength(4);

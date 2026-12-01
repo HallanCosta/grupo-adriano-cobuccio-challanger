@@ -19,6 +19,8 @@ export class MetricsService implements OnModuleInit {
   readonly transferLookupsTotal: Counter<'outcome'>;
   readonly refundsTotal: Counter<'outcome' | 'original_type'>;
   readonly refundAmountCentsTotal: Counter;
+  readonly reversalsTotal: Counter<'outcome' | 'original_type'>;
+  readonly reversalAmountCentsTotal: Counter;
   readonly sseConnectionsOpen: Gauge;
   readonly sseEventsSentTotal: Counter<'event'>;
 
@@ -71,6 +73,18 @@ export class MetricsService implements OnModuleInit {
       registers: [this.register],
     });
 
+    this.reversalsTotal = new Counter({
+      name: 'ledger_reversals_total',
+      help: 'Total de reversals automáticos do sistema por inconsistência, por resultado e tipo original',
+      labelNames: ['outcome', 'original_type'],
+      registers: [this.register],
+    });
+
+    this.reversalAmountCentsTotal = new Counter({
+      name: 'ledger_reversal_amount_cents_total',
+      help: 'Soma dos valores revertidos pelo sistema, em centavos',
+      registers: [this.register],
+    });
 
     this.sseConnectionsOpen = new Gauge({
       name: 'sse_connections_open',
@@ -111,6 +125,19 @@ export class MetricsService implements OnModuleInit {
     }
   }
 
+  recordReversal(
+    outcome: string,
+    originalType?: string,
+    amountCents?: number,
+  ): void {
+    this.reversalsTotal.inc({
+      outcome,
+      original_type: originalType ?? 'unknown',
+    });
+    if (outcome === 'success' && amountCents !== undefined) {
+      this.reversalAmountCentsTotal.inc(amountCents);
+    }
+  }
 
   incrementSseConnections(): void {
     this.sseConnectionsOpen.inc();

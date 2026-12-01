@@ -9,10 +9,14 @@ export abstract class AccountRepository {
     tx: TransactionContext,
   ): Promise<Account>;
 
-  /** Creates a system account (user_id null) or returns the one that already exists. */
+  /**
+   * Creates a system account (user_id null) or returns the one that already
+   * exists. `accountNumber` reserves a fixed number instead of the sequence.
+   */
   abstract openSystemAccount(
     type: AccountType,
     tx: TransactionContext,
+    options?: { accountNumber?: string },
   ): Promise<Account>;
 
   abstract findByPublicId(

@@ -5,6 +5,7 @@ import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotF
 import { SelfTransferError } from '@/modules/ledger/domain/errors/selfTransferError.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { UserNameDirectory } from '@/modules/ledger/domain/ports/userNameDirectory.js';
+import { SIMULATED_FAILURE_DISPLAY_NAME } from '@/modules/ledger/domain/simulatedFailureAccount.js';
 
 export type LookupRecipientInput = {
   userId: string;
@@ -36,6 +37,12 @@ export class LookupRecipient {
     const destination = await this.accounts.findByAccountNumber(
       input.accountNumber,
     );
+    if (destination?.type === AccountType.FAILURE_SIMULATION) {
+      return {
+        accountNumber: destination.accountNumber,
+        displayName: SIMULATED_FAILURE_DISPLAY_NAME,
+      };
+    }
     if (!destination || destination.type !== AccountType.USER || !destination.userId) {
       throw new AccountNotFoundError();
     }

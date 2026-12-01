@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { isValidAccountNumber } from '@/modules/ledger/domain/accountNumber.js';
+import { isTransferDestinationAccountNumber } from '@/modules/ledger/domain/simulatedFailureAccount.js';
 
 export const transferRequestSchema = z.object({
   destinationAccountNumber: z
     .string({ error: 'Informe o número da conta de destino' })
     .trim()
-    .refine(isValidAccountNumber, {
+    .refine(isTransferDestinationAccountNumber, {
       message:
         'Informe um número de conta válido (8 dígitos, hífen e dígito verificador)',
     }),

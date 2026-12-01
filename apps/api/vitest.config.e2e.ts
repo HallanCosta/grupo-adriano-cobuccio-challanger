@@ -15,6 +15,7 @@ export default defineConfig({
       LOG_LEVEL: 'silent',
       JWT_SECRET: 'e2e-only-secret-that-is-at-least-32-characters-long',
       JWT_EXPIRES_IN: '3600',
+      SIMULATED_SETTLEMENT_DELAY_MS: '0',
     },
     // Suites share one database and clean tables between tests.
     fileParallelism: false,

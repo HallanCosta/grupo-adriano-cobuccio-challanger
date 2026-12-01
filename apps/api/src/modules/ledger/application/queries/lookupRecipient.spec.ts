@@ -114,4 +114,21 @@ describe('LookupRecipient', () => {
       lookup.execute({ userId: senderId, accountNumber: '10000003-5' }),
     ).rejects.toBeInstanceOf(AccountNotFoundError);
   });
+
+  it('names the simulated failure account as a test account', async () => {
+    accounts.accounts.push({
+      publicId: `acc_${randomUUIDv7()}`,
+      userId: null,
+      type: AccountType.FAILURE_SIMULATION,
+      accountNumber: '99999999-9',
+      createdAt: new Date(),
+    });
+
+    await expect(
+      lookup.execute({ userId: senderId, accountNumber: '99999999-9' }),
+    ).resolves.toEqual({
+      accountNumber: '99999999-9',
+      displayName: 'Conta de teste (falha simulada)',
+    });
+  });
 });

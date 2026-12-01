@@ -4,11 +4,12 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { apiUrl } from "@/lib/api";
-import { isValidAccountNumber } from "@/lib/accountNumber";
+import { isTransferDestinationAccountNumber } from "@/lib/accountNumber";
 import { endSession, readSessionToken } from "@/lib/session";
 import type {
   LookupState,
   TransferField,
+  TransferReversal,
   TransferState,
 } from "./transferState";
 
@@ -25,6 +26,8 @@ type ApiRecipient = {
 
 type ApiTransfer = {
   id: string;
+  status?: "COMPLETED" | "PENDING_SETTLEMENT" | "REVERSED";
+  reversal?: TransferReversal;
   amount: number;
   destinationAccountNumber: string;
   destinationDisplayName: string;
@@ -55,7 +58,7 @@ export const lookupRecipient = async (
   accountNumber: string,
 ): Promise<LookupState> => {
   const trimmed = accountNumber.trim();
-  if (!isValidAccountNumber(trimmed)) {
+  if (!isTransferDestinationAccountNumber(trimmed)) {
     return {
       status: "error",
       message:
@@ -115,7 +118,7 @@ export const transferFunds = async (
   ).trim();
   const idempotencyKey = String(formData.get("idempotencyKey") ?? "").trim();
 
-  if (!isValidAccountNumber(destinationAccountNumber)) {
+  if (!isTransferDestinationAccountNumber(destinationAccountNumber)) {
     return {
       status: "error",
       message:
@@ -178,6 +181,8 @@ export const transferFunds = async (
       status: "success",
       transfer: {
         id: body.id,
+        status: body.status ?? "COMPLETED",
+        ...(body.reversal ? { reversal: body.reversal } : {}),
         amount: body.amount,
         destinationAccountNumber: body.destinationAccountNumber,
         destinationDisplayName: body.destinationDisplayName,

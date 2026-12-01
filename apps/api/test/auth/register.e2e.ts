@@ -91,8 +91,9 @@ describe('POST /auth/register (e2e)', () => {
     expect(accounts.rows[0].account_number).toMatch(ACCOUNT_NUMBER_PATTERN);
     expect(isValidAccountNumber(accounts.rows[0].account_number)).toBe(true);
 
+    // The reserved FAILURE_SIMULATION account (99999999-9) is not generated.
     const allAccounts = await db.query(
-      'SELECT account_number FROM accounts',
+      "SELECT account_number FROM accounts WHERE type <> 'FAILURE_SIMULATION'",
     );
     expect(allAccounts.rows).toHaveLength(3);
     const numbers = allAccounts.rows.map((row) => row.account_number);

@@ -25,6 +25,7 @@ export const accountType = pgEnum('account_type', [
   'USER',
   'EXTERNAL_CASH',
   'SYSTEM_EQUITY',
+  'FAILURE_SIMULATION',
 ]);
 
 export const transactionType = pgEnum('transaction_type', [
@@ -89,7 +90,8 @@ export const accounts = pgTable(
     ),
     // One account per user. NULLs (system accounts) don't collide.
     unique('accounts_user_id_unique').on(table.userId),
-    // At most one system account of each type (EXTERNAL_CASH, SYSTEM_EQUITY).
+    // At most one system account of each type (EXTERNAL_CASH, SYSTEM_EQUITY,
+    // FAILURE_SIMULATION).
     uniqueIndex('accounts_system_type_unique')
       .on(table.type)
       .where(sql`user_id IS NULL`),

@@ -81,6 +81,7 @@ export class DrizzleAccountRepository extends AccountRepository {
   async openSystemAccount(
     type: AccountType,
     tx: TransactionContext,
+    options: { accountNumber?: string } = {},
   ): Promise<Account> {
     if (type === AccountType.USER) {
       throw new Error('USER is not a system account');
@@ -98,7 +99,9 @@ export class DrizzleAccountRepository extends AccountRepository {
           publicId: generatePublicId(PublicIdPrefix.account),
           userId: null,
           type,
-          accountNumber: await allocateAccountNumber(toDatabaseTransaction(tx)),
+          accountNumber:
+            options.accountNumber ??
+            (await allocateAccountNumber(toDatabaseTransaction(tx))),
         })
         .returning();
       const account = rows[0];

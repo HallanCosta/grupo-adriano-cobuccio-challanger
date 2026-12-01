@@ -5,8 +5,19 @@ export type TransferRecipient = {
   displayName: string;
 };
 
+export type TransferReversal = {
+  id: string;
+  reason: "inconsistency";
+  /** Balance after the amount came back. */
+  balanceAfter: number;
+  createdAt: string;
+};
+
 export type TransferSuccess = {
   id: string;
+  status: "COMPLETED" | "PENDING_SETTLEMENT" | "REVERSED";
+  /** Present when the system reversed the transfer after a failure. */
+  reversal?: TransferReversal;
   amount: number;
   destinationAccountNumber: string;
   destinationDisplayName: string;

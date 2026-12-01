@@ -9,14 +9,17 @@ import {
   AccountType,
   SYSTEM_ACCOUNT_OPENING_CENTS,
 } from '@/modules/ledger/domain/accountType.js';
+import { SIMULATED_FAILURE_ACCOUNT_NUMBER } from '@/modules/ledger/domain/simulatedFailureAccount.js';
 import { TransactionType } from '@/modules/ledger/domain/transactionType.js';
 import { DrizzleAccountRepository } from './drizzleAccountRepository.js';
 import { DrizzleLedgerRepository } from './drizzleLedgerRepository.js';
 
 /**
  * Ensures the system accounts exist and EXTERNAL_CASH holds R$ 3.000.000
- * through a balanced opening against SYSTEM_EQUITY. Safe to run more than once:
- * a second call does not mint another opening.
+ * through a balanced opening against SYSTEM_EQUITY. Also opens the
+ * FAILURE_SIMULATION account `99999999-9`, used to demonstrate a reversal by
+ * inconsistency. Safe to run more than once: a second call does not mint
+ * another opening or account.
  */
 export const seedSystemLedger = async (db: Database): Promise<void> => {
   const accountRepo = new DrizzleAccountRepository(db);
@@ -32,6 +35,10 @@ export const seedSystemLedger = async (db: Database): Promise<void> => {
       AccountType.SYSTEM_EQUITY,
       ctx,
     );
+
+    await accountRepo.openSystemAccount(AccountType.FAILURE_SIMULATION, ctx, {
+      accountNumber: SIMULATED_FAILURE_ACCOUNT_NUMBER,
+    });
 
     await accountRepo.lockByPublicIds([cash.publicId, equity.publicId], ctx);
 
