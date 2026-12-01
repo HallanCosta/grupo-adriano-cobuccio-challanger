@@ -11,7 +11,7 @@ import { CircleAlert, X } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { DepositAmountField } from "@/components/molecules/depositAmountField";
 import { TransferAccountField } from "@/components/molecules/transferAccountField";
-import { isValidAccountNumber } from "@/lib/accountNumber";
+import { isTransferDestinationAccountNumber } from "@/lib/accountNumber";
 import { formatBrlFromCents } from "@/lib/money";
 import { lookupRecipient, transferFunds } from "./transferActions";
 import {
@@ -98,7 +98,7 @@ const TransferDialogContent = ({
   const handleContinue = async () => {
     const trimmed = accountNumber.trim();
     let valid = true;
-    if (!isValidAccountNumber(trimmed)) {
+    if (!isTransferDestinationAccountNumber(trimmed)) {
       setAccountError(
         "Informe um número de conta válido (8 dígitos, hífen e dígito verificador).",
       );
@@ -154,7 +154,10 @@ const TransferDialogContent = ({
       ? "Transferir"
       : step === "confirm"
         ? "Confirmar transferência"
-        : "Transferência concluída";
+        : state.status === "success" &&
+            state.transfer.status === "PENDING_SETTLEMENT"
+          ? "Transferência enviada"
+          : "Transferência concluída";
 
   return (
     <div

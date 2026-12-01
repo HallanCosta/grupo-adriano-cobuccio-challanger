@@ -18,6 +18,8 @@
   --gold-light: #f7cd6d;
   --gold-dark: #d99e2e;
   --gold-foreground: #0a1a30;
+  /* Yellow of grupoadrianocobuccio.com.br; marks system Reversals. */
+  --brand-yellow: #f2c363;
   --danger: #ff3b3b;
   --ok: #3ddc97;
   --warn: #ffb020;
@@ -42,6 +44,7 @@
   --color-gold-light: var(--gold-light);
   --color-gold-dark: var(--gold-dark);
   --color-gold-foreground: var(--gold-foreground);
+  --color-brand-yellow: var(--brand-yellow);
   --color-danger: var(--danger);
   --color-ok: var(--ok);
   --color-warn: var(--warn);

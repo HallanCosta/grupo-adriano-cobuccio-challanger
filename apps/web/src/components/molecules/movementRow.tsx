@@ -1,4 +1,5 @@
 import {
+  isReversal,
   movementKindLabel,
   movementTitle,
   type AccountTransaction,
@@ -15,6 +16,7 @@ type MovementRowProps = {
 
 export const MovementRow = ({ transaction, onRefund }: MovementRowProps) => {
   const handleRefund = () => onRefund(transaction);
+  const reversal = isReversal(transaction);
 
   return (
     <li className="flex items-center justify-between gap-3 py-3">
@@ -24,7 +26,13 @@ export const MovementRow = ({ transaction, onRefund }: MovementRowProps) => {
         </p>
         <p className="text-xs text-navy-muted">
           {formatMovementDate(transaction.createdAt)} ·{" "}
-          {movementKindLabel(transaction.type)}
+          {reversal ? (
+            <span className="rounded-full bg-brand-yellow/15 px-1.5 py-0.5 font-semibold text-brand-yellow">
+              {movementKindLabel(transaction)}
+            </span>
+          ) : (
+            movementKindLabel(transaction)
+          )}
           {transaction.refundable ? (
             <>
               {" · "}
@@ -48,8 +56,16 @@ export const MovementRow = ({ transaction, onRefund }: MovementRowProps) => {
         >
           {formatSignedBrlFromCents(transaction.amount)}
         </p>
-        {transaction.refunded ? (
+        {transaction.reversed ? (
+          <p className="text-[11px] font-medium text-brand-yellow">Revertida</p>
+        ) : reversal ? (
+          <p className="text-[11px] font-medium text-brand-yellow">
+            Inconsistência
+          </p>
+        ) : transaction.refunded ? (
           <p className="text-[11px] font-medium text-navy-muted">Devolvido</p>
+        ) : transaction.pendingSettlement ? (
+          <p className="text-[11px] font-medium text-navy-muted">Em liquidação</p>
         ) : (
           <p className="text-[11px] font-medium text-ok">Concluída</p>
         )}

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AccountEventToast } from "@/components/molecules/accountEventToast";
 import {
   accountEventToastMessage,
+  type AccountEventToastContent,
   type AccountUpdatedPayload,
 } from "@/lib/accountEventToastMessage";
 
@@ -33,7 +34,7 @@ export const AccountRealtimeListener = () => {
   const router = useRouter();
   const [connectionState, setConnectionState] =
     useState<ConnectionState>("connecting");
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<AccountEventToastContent | null>(null);
 
   useEffect(() => {
     const source = new EventSource("/carteira/events");
@@ -48,9 +49,9 @@ export const AccountRealtimeListener = () => {
         return;
       }
       router.refresh();
-      const toast = accountEventToastMessage(payload);
-      if (toast) {
-        setToastMessage(toast);
+      const nextToast = accountEventToastMessage(payload);
+      if (nextToast) {
+        setToast(nextToast);
       }
     };
 
@@ -71,14 +72,14 @@ export const AccountRealtimeListener = () => {
   }, [router]);
 
   useEffect(() => {
-    if (!toastMessage) {
+    if (!toast) {
       return undefined;
     }
     const timeoutId = window.setTimeout(() => {
-      setToastMessage(null);
+      setToast(null);
     }, TOAST_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [toastMessage]);
+  }, [toast]);
 
   return (
     <>
@@ -91,7 +92,7 @@ export const AccountRealtimeListener = () => {
           ? "Atualizações em tempo real ativas"
           : "Conectando atualizações em tempo real"}
       </div>
-      {toastMessage ? <AccountEventToast message={toastMessage} /> : null}
+      {toast ? <AccountEventToast message={toast.message} tone={toast.tone} /> : null}
     </>
   );
 };

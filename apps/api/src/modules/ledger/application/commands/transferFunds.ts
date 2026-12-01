@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Logger } from 'nestjs-pino';
+import { MetricsService } from '@/metrics/metricsService.js';
 import {
   type TransactionContext,
   UnitOfWork,
@@ -12,14 +14,29 @@ import { AccountType } from '@/modules/ledger/domain/accountType.js';
 import { AccountNotFoundError } from '@/modules/ledger/domain/errors/accountNotFoundError.js';
 import { InsufficientFundsError } from '@/modules/ledger/domain/errors/insufficientFundsError.js';
 import { SelfTransferError } from '@/modules/ledger/domain/errors/selfTransferError.js';
+import { SettlementFailedError } from '@/modules/ledger/domain/errors/settlementFailedError.js';
 import { hashTransferRequest } from '@/modules/ledger/domain/idempotency.js';
 import { AccountEventPublisher } from '@/modules/ledger/domain/ports/accountEventPublisher.js';
 import { AccountRepository } from '@/modules/ledger/domain/ports/accountRepository.js';
 import { IdempotencyKeyRepository } from '@/modules/ledger/domain/ports/idempotencyKeyRepository.js';
 import { LedgerRepository } from '@/modules/ledger/domain/ports/ledgerRepository.js';
+import { SettlementScheduler } from '@/modules/ledger/domain/ports/settlementScheduler.js';
+import { TransferSettlement } from '@/modules/ledger/domain/ports/transferSettlement.js';
 import { UserNameDirectory } from '@/modules/ledger/domain/ports/userNameDirectory.js';
+import type { Account } from '@/modules/ledger/domain/account.js';
+import { CompensationReason } from '@/modules/ledger/domain/compensation.js';
+import { AlreadyRefundedError } from '@/modules/ledger/domain/errors/alreadyRefundedError.js';
+import { SIMULATED_FAILURE_DISPLAY_NAME } from '@/modules/ledger/domain/simulatedFailureAccount.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import { TransactionType } from '@/modules/ledger/domain/transactionType.js';
+import {
+  SETTLEMENT_CONFIG,
+  type SettlementConfig,
+} from '@/modules/ledger/infra/settlement/settlementConfig.js';
+import {
+  ReverseInconsistentTransfer,
+  type ReverseInconsistentTransferResult,
+} from './reverseInconsistentTransfer.js';
 
 export type TransferFundsInput = {
   userId: string;
@@ -28,7 +45,31 @@ export type TransferFundsInput = {
   idempotencyKey: string;
 };
 
+export const TransferStatus = {
+  /** Committed and settled. */
+  COMPLETED: 'COMPLETED',
+  /**
+   * Committed, waiting for downstream settlement. Used for the simulated
+   * failure account so the debit appears before the system reversal.
+   */
+  PENDING_SETTLEMENT: 'PENDING_SETTLEMENT',
+  /** Committed, failed downstream, and reversed by the system. */
+  REVERSED: 'REVERSED',
+} as const;
+
+export type TransferStatus =
+  (typeof TransferStatus)[keyof typeof TransferStatus];
+
+export type TransferReversal = {
+  transaction: Transaction;
+  reason: typeof CompensationReason.INCONSISTENCY;
+  /** Sender balance after the reversal credited the amount back. */
+  sourceBalanceAfter: bigint;
+};
+
 export type TransferFundsResult = {
+  status: TransferStatus;
+  reversal?: TransferReversal;
   transaction: Transaction;
   sourceAccountPublicId: string;
   sourceBalanceAfter: bigint;
@@ -50,6 +91,16 @@ export class TransferFunds {
     private readonly userNames: UserNameDirectory,
     @Inject(AccountEventPublisher)
     private readonly accountEvents: AccountEventPublisher,
+    @Inject(TransferSettlement)
+    private readonly settlement: TransferSettlement,
+    @Inject(ReverseInconsistentTransfer)
+    private readonly reverseInconsistentTransfer: ReverseInconsistentTransfer,
+    @Inject(SettlementScheduler)
+    private readonly settlementScheduler: SettlementScheduler,
+    @Inject(SETTLEMENT_CONFIG)
+    private readonly settlementConfig: SettlementConfig,
+    @Inject(MetricsService) private readonly metrics: MetricsService,
+    @Inject(Logger) private readonly logger: Logger,
   ) {}
 
   async execute(input: TransferFundsInput): Promise<TransferFundsResult> {
@@ -88,23 +139,16 @@ export class TransferFunds {
         input.destinationAccountNumber,
         tx,
       );
-      if (
-        !destination ||
-        destination.type !== AccountType.USER ||
-        !destination.userId
-      ) {
+      if (!destination) {
         throw new AccountNotFoundError();
       }
 
-      const [destinationName, sourceName] = await Promise.all([
-        this.userNames.findNameByUserId(destination.userId, tx),
+      const [destinationDisplayName, sourceName] = await Promise.all([
+        this.destinationDisplayName(destination, tx),
         source.userId
           ? this.userNames.findNameByUserId(source.userId, tx)
           : Promise.resolve(null),
       ]);
-      const destinationDisplayName = destinationName
-        ? toDisplayName(destinationName)
-        : '';
       const sourceDisplayName = sourceName ? toDisplayName(sourceName) : '';
       if (!destinationDisplayName) {
         throw new AccountNotFoundError();
@@ -154,7 +198,107 @@ export class TransferFunds {
     });
 
     this.publishIfCommitted(result);
+    return this.afterCommit(result);
+  }
+
+  /**
+   * After the debit commits: user-to-user transfers settle in the request
+   * and return COMPLETED. Transfers to `99999999-9` return PENDING_SETTLEMENT
+   * immediately and settle after a delay, so the extrato shows the debit
+   * before the system reversal. A replay reschedules settlement when the
+   * reversal is still missing (crash recovery); the scheduler and the
+   * `reversal_of` unique index keep that idempotent.
+   */
+  private async afterCommit(
+    result: TransferFundsResult,
+  ): Promise<TransferFundsResult> {
+    if (result.status === TransferStatus.REVERSED) {
+      return result;
+    }
+    if (
+      this.settlement.requiresDeferredSettlement(
+        result.destinationAccountNumber,
+      )
+    ) {
+      this.settlementScheduler.schedule(
+        result.transaction.publicId,
+        () => this.settleInBackground(result),
+        this.settlementConfig.delayMs,
+      );
+      return { ...result, status: TransferStatus.PENDING_SETTLEMENT };
+    }
+    await this.settlement.settle({
+      transactionPublicId: result.transaction.publicId,
+      destinationAccountNumber: result.destinationAccountNumber,
+    });
     return result;
+  }
+
+  private async settleInBackground(result: TransferFundsResult): Promise<void> {
+    try {
+      await this.settlement.settle({
+        transactionPublicId: result.transaction.publicId,
+        destinationAccountNumber: result.destinationAccountNumber,
+      });
+    } catch (error) {
+      if (!(error instanceof SettlementFailedError)) {
+        throw error;
+      }
+      const reversed = await this.reverseOrSkip(result);
+      if (!reversed) {
+        return;
+      }
+      const { reversal, created } = reversed;
+      if (created) {
+        this.metrics.recordTransfer('reversed');
+        this.metrics.recordReversal(
+          'success',
+          'TRANSFER',
+          amountToCentsNumber(result.amount),
+        );
+        this.logger.log({
+          msg: 'transfer reversed by the system after a settlement failure',
+          transactionPublicId: result.transaction.publicId,
+          reversalTransactionPublicId: reversal.publicId,
+          reversalReason: CompensationReason.INCONSISTENCY,
+        });
+      }
+    }
+  }
+
+  /** A transfer already refunded by the user has nothing left to reverse. */
+  private async reverseOrSkip(
+    result: TransferFundsResult,
+  ): Promise<ReverseInconsistentTransferResult | undefined> {
+    try {
+      return await this.reverseInconsistentTransfer.execute({
+        transactionPublicId: result.transaction.publicId,
+      });
+    } catch (error) {
+      if (error instanceof AlreadyRefundedError) {
+        this.logger.warn({
+          msg: 'settlement failure ignored: transfer was already refunded',
+          transactionPublicId: result.transaction.publicId,
+        });
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  /** USER accounts show the owner's name; the test account a fixed label. */
+  private async destinationDisplayName(
+    destination: Account,
+    tx: TransactionContext,
+  ): Promise<string> {
+    if (destination.type === AccountType.FAILURE_SIMULATION) {
+      return SIMULATED_FAILURE_DISPLAY_NAME;
+    }
+    if (destination.type !== AccountType.USER || !destination.userId) {
+      return '';
+    }
+    const name = await this.userNames.findNameByUserId(destination.userId, tx);
+    return name ? toDisplayName(name) : '';
   }
 
   private async loadReplay(
@@ -174,7 +318,7 @@ export class TransferFunds {
       transaction.metadata,
       'destinationDisplayName',
     );
-    return this.toResult(
+    const replayed = this.toResult(
       transaction,
       source.publicId,
       input.destinationAccountNumber,
@@ -182,6 +326,28 @@ export class TransferFunds {
       input.amount,
       true,
     );
+    const existing = await this.ledger.findCompensationOf(
+      transaction.publicId,
+      tx,
+    );
+    if (existing?.type !== TransactionType.REVERSAL) {
+      return replayed;
+    }
+    const sourceEntry = existing.entries.find(
+      (entry) => entry.accountPublicId === source.publicId,
+    );
+    if (!sourceEntry) {
+      throw new Error('Reversal is missing the source ledger entry');
+    }
+    return {
+      ...replayed,
+      status: TransferStatus.REVERSED,
+      reversal: {
+        transaction: existing,
+        reason: CompensationReason.INCONSISTENCY,
+        sourceBalanceAfter: sourceEntry.balanceAfter,
+      },
+    };
   }
 
   private toResult(
@@ -200,6 +366,7 @@ export class TransferFunds {
     }
 
     return {
+      status: TransferStatus.COMPLETED,
       transaction,
       sourceAccountPublicId,
       sourceBalanceAfter: sourceEntry.balanceAfter,

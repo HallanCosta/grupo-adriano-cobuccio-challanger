@@ -5,6 +5,11 @@ export const AccountType = {
   EXTERNAL_CASH: 'EXTERNAL_CASH',
   /** Contra-account of EXTERNAL_CASH in the opening transaction. */
   SYSTEM_EQUITY: 'SYSTEM_EQUITY',
+  /**
+   * System account `99999999-9` whose settlement always fails. Transfers to it
+   * are reversed automatically, to demonstrate a reversal by inconsistency.
+   */
+  FAILURE_SIMULATION: 'FAILURE_SIMULATION',
 } as const;
 
 export type AccountType = (typeof AccountType)[keyof typeof AccountType];

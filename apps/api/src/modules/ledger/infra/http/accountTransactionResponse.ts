@@ -1,4 +1,5 @@
 import { isDepositMethod } from '@/modules/ledger/domain/depositMethod.js';
+import { SIMULATED_FAILURE_ACCOUNT_NUMBER } from '@/modules/ledger/domain/simulatedFailureAccount.js';
 import type { AccountMovement } from '@/modules/ledger/domain/ports/ledgerRepository.js';
 import { toCentsNumber } from './cents.js';
 
@@ -18,6 +19,8 @@ export type AccountTransactionResponse = {
   reversed: boolean;
   /** The recipient can still refund this movement (Devolver). */
   refundable: boolean;
+  /** True while a deferred settlement (account 99999999-9) has not finished. */
+  pendingSettlement?: boolean;
   createdAt: string;
 };
 
@@ -48,6 +51,7 @@ export const toAccountTransactionResponse = (
     refunded: movement.refunded,
     reversed: movement.reversed,
     refundable: isRefundableMovement(movement),
+    ...(isPendingSettlement(movement) ? { pendingSettlement: true } : {}),
     createdAt: movement.createdAt.toISOString(),
   };
 };
@@ -115,3 +119,15 @@ const isRefundableMovement = (movement: {
   }
   return false;
 };
+
+const isPendingSettlement = (movement: {
+  type: string;
+  refunded: boolean;
+  reversed: boolean;
+  metadata: Record<string, unknown> | null;
+}): boolean =>
+  movement.type === 'TRANSFER' &&
+  !movement.refunded &&
+  !movement.reversed &&
+  metadataString(movement.metadata, 'destinationAccountNumber') ===
+    SIMULATED_FAILURE_ACCOUNT_NUMBER;

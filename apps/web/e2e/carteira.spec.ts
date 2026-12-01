@@ -566,6 +566,60 @@ test.describe("account home (/carteira)", () => {
     await expect(accountField).toHaveValue("12345678");
   });
 
+  test("reverses a transfer to 99999999-9 as a system Reversal", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+
+    await openDeposit(page);
+    await fillDepositAmount(page, "5000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Confirmar depósito" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Depósito concluído" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+    await openTransfer(page);
+    await page
+      .getByRole("textbox", { name: "Número da conta" })
+      .pressSequentially("999999999");
+    await page.getByLabel("Valor da transferência").pressSequentially("1000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(page.getByText("Conta de teste (falha simulada)")).toBeVisible();
+    await page.getByRole("button", { name: "Confirmar transferência" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Transferência enviada" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("transfer-receipt-id")).toBeVisible();
+    await page.getByRole("button", { name: "Fechar", exact: true }).click();
+
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 40,00");
+    await expect(
+      page.getByText("Transferência para Conta de teste (falha simulada)"),
+    ).toBeVisible();
+    await expect(page.getByText("Em liquidação")).toBeVisible();
+
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00", {
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByText("Reversal da transferência para Conta de teste (falha simulada)"),
+    ).toBeVisible();
+    await expect(page.getByText("Reversal", { exact: true })).toBeVisible();
+    await expect(page.getByText("Revertida", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("account-event-toast")).toHaveText(
+      "Transferência revertida por inconsistência (falha simulada). O valor voltou para sua conta.",
+    );
+    await expect(page.getByRole("button", { name: "Devolver" })).toHaveCount(1);
+  });
+
   test("blocks a transfer larger than the current balance", async ({
     page,
     request,

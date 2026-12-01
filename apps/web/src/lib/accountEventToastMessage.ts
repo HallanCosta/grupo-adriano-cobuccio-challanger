@@ -4,11 +4,16 @@ export type AccountUpdatedPayload = {
   type: "account.updated";
   accountPublicId: string;
   transactionPublicId: string;
-  transactionType: "DEPOSIT" | "TRANSFER" | "REFUND";
+  transactionType: "DEPOSIT" | "TRANSFER" | "REFUND" | "REVERSAL";
   originalType?: "DEPOSIT" | "TRANSFER";
   amount: number;
   counterpartyName?: string;
   method?: string;
+};
+
+export type AccountEventToastContent = {
+  message: string;
+  tone?: "default" | "warning";
 };
 
 /**
@@ -18,12 +23,20 @@ export type AccountUpdatedPayload = {
  */
 export const accountEventToastMessage = (
   event: AccountUpdatedPayload,
-): string | null => {
+): AccountEventToastContent | null => {
   const money = formatBrlFromCents(Math.abs(event.amount));
+
+  if (event.transactionType === "REVERSAL" && event.amount > 0) {
+    return {
+      message:
+        "Transferência revertida por inconsistência (falha simulada). O valor voltou para sua conta.",
+      tone: "warning",
+    };
+  }
 
   if (event.transactionType === "TRANSFER" && event.amount > 0) {
     const name = event.counterpartyName ?? "alguém";
-    return `Você recebeu ${money} de ${name}`;
+    return { message: `Você recebeu ${money} de ${name}` };
   }
 
   if (
@@ -32,11 +45,11 @@ export const accountEventToastMessage = (
     event.amount > 0
   ) {
     const name = event.counterpartyName ?? "Alguém";
-    return `${name} devolveu ${money}`;
+    return { message: `${name} devolveu ${money}` };
   }
 
   if (event.transactionType === "DEPOSIT" && event.amount > 0) {
-    return `Depósito de ${money} concluído`;
+    return { message: `Depósito de ${money} concluído` };
   }
 
   if (
@@ -44,7 +57,7 @@ export const accountEventToastMessage = (
     event.originalType === "DEPOSIT" &&
     event.amount < 0
   ) {
-    return `Depósito de ${money} foi devolvido`;
+    return { message: `Depósito de ${money} foi devolvido` };
   }
 
   return null;

@@ -22,6 +22,16 @@ export const isValidAccountNumber = (value: string): boolean => {
   return checkDigitFor(body) === digit;
 };
 
+/**
+ * Reserved test account: a transfer to it fails on purpose after the debit
+ * and the system reverses it. Its check digit is wrong on purpose (the right
+ * one would be 2), so it never collides with a real account.
+ */
+export const SIMULATED_FAILURE_ACCOUNT_NUMBER = "99999999-9";
+
+export const isTransferDestinationAccountNumber = (value: string): boolean =>
+  value === SIMULATED_FAILURE_ACCOUNT_NUMBER || isValidAccountNumber(value);
+
 /** Max length of a masked account number (`NNNNNNNN-D`). */
 export const ACCOUNT_NUMBER_MASKED_LENGTH = 10;
 

@@ -140,6 +140,7 @@ describe('transfers (e2e)', () => {
     expect(response.body).toEqual({
       id: expect.stringMatching(publicIdPattern(PublicIdPrefix.transaction)),
       type: 'TRANSFER',
+      status: 'COMPLETED',
       amount: 2_500,
       destinationAccountNumber: recipient.accountNumber,
       destinationDisplayName: 'Maria Silva',

@@ -39,15 +39,31 @@ export type LookupRecipientResponse = {
   displayName: string;
 };
 
+export type TransferReversalResponse = {
+  id: string;
+  reason: 'inconsistency';
+  /** Sender balance after the amount came back. */
+  balanceAfter: number;
+  createdAt: string;
+};
+
 export type TransferResponse = {
   id: string;
   type: 'TRANSFER';
+  /**
+   * `PENDING_SETTLEMENT` when the debit committed and settlement will run
+   * after the response (account `99999999-9`). `REVERSED` on a replay after
+   * the system reversal already exists.
+   */
+  status: 'COMPLETED' | 'PENDING_SETTLEMENT' | 'REVERSED';
   amount: number;
   destinationAccountNumber: string;
   destinationDisplayName: string;
+  /** Sender balance right after the transfer entry. */
   balanceAfter: number;
   entryId: string;
   createdAt: string;
+  reversal?: TransferReversalResponse;
 };
 
 @Controller('accounts')
@@ -95,13 +111,17 @@ export class TransferController {
         amount: BigInt(body.amount),
         idempotencyKey: parseIdempotencyKey(idempotencyKeyHeader),
       });
-      this.metrics.recordTransfer(
-        result.replayed ? 'replay' : 'success',
-        result.replayed ? undefined : toCentsNumber(result.amount),
-      );
+      this.recordOutcome(result);
       this.logger.log({
-        msg: result.replayed ? 'transfer replayed' : 'transfer completed',
+        msg: result.replayed
+          ? 'transfer replayed'
+          : result.status === 'PENDING_SETTLEMENT'
+            ? 'transfer accepted, waiting for settlement'
+            : 'transfer completed',
         transactionPublicId: result.transaction.publicId,
+        reversalTransactionPublicId: result.reversal?.transaction.publicId,
+        reversalReason: result.reversal?.reason,
+        status: result.status,
         amount: toCentsNumber(result.amount),
         replayed: result.replayed,
       });
@@ -110,6 +130,18 @@ export class TransferController {
       this.metrics.recordTransfer(transferOutcome(error));
       throw error;
     }
+  }
+
+  private recordOutcome(result: TransferFundsResult): void {
+    if (result.replayed) {
+      this.metrics.recordTransfer('replay');
+      return;
+    }
+    if (result.status === 'PENDING_SETTLEMENT') {
+      this.metrics.recordTransfer('pending');
+      return;
+    }
+    this.metrics.recordTransfer('success', toCentsNumber(result.amount));
   }
 }
 
@@ -124,12 +156,23 @@ const toTransferResponse = (result: TransferFundsResult): TransferResponse => {
   return {
     id: result.transaction.publicId,
     type: 'TRANSFER',
+    status: result.status,
     amount: toCentsNumber(result.amount),
     destinationAccountNumber: result.destinationAccountNumber,
     destinationDisplayName: result.destinationDisplayName,
     balanceAfter: toCentsNumber(result.sourceBalanceAfter),
     entryId: entry.publicId,
     createdAt: result.transaction.createdAt.toISOString(),
+    ...(result.reversal
+      ? {
+          reversal: {
+            id: result.reversal.transaction.publicId,
+            reason: result.reversal.reason,
+            balanceAfter: toCentsNumber(result.reversal.sourceBalanceAfter),
+            createdAt: result.reversal.transaction.createdAt.toISOString(),
+          },
+        }
+      : {}),
   };
 };
 

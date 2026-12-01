@@ -27,6 +27,14 @@ import {
 import { UserNameDirectory } from '@/modules/ledger/domain/ports/userNameDirectory.js';
 import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
+import { MetricsService } from '@/metrics/metricsService.js';
+import { SettlementScheduler } from '@/modules/ledger/domain/ports/settlementScheduler.js';
+import { SimulatedTransferSettlement } from '@/modules/ledger/infra/settlement/simulatedTransferSettlement.js';
+import {
+  SIMULATED_FAILURE_ACCOUNT_NUMBER,
+  SIMULATED_FAILURE_DISPLAY_NAME,
+} from '@/modules/ledger/domain/simulatedFailureAccount.js';
+import { ReverseInconsistentTransfer } from './reverseInconsistentTransfer.js';
 import { TransferFunds } from './transferFunds.js';
 
 type FakeTx = TransactionContext & { db: FakeDatabase };
@@ -307,6 +315,27 @@ class FakeUserNameDirectory extends UserNameDirectory {
 }
 
 
+class FakeSettlementScheduler extends SettlementScheduler {
+  private readonly queued = new Map<string, () => Promise<void>>();
+  readonly scheduledKeys: string[] = [];
+
+  schedule(key: string, work: () => Promise<void>, _delayMs?: number): void {
+    this.scheduledKeys.push(key);
+    if (this.queued.has(key)) {
+      return;
+    }
+    this.queued.set(key, work);
+  }
+
+  async flush(): Promise<void> {
+    const jobs = [...this.queued.values()];
+    this.queued.clear();
+    for (const work of jobs) {
+      await work();
+    }
+  }
+}
+
 class FakeAccountEventPublisher extends AccountEventPublisher {
   readonly events: AccountUpdatedEvent[] = [];
 
@@ -325,7 +354,10 @@ describe('TransferFunds', () => {
   let db: FakeDatabase;
   let source: Account;
   let destination: Account;
+  let failureAccount: Account;
   let accountEvents: FakeAccountEventPublisher;
+  let settlementScheduler: FakeSettlementScheduler;
+  let reverseInconsistentTransfer: ReverseInconsistentTransfer;
   let transferFunds: TransferFunds;
 
   const input = {
@@ -351,12 +383,26 @@ describe('TransferFunds', () => {
       accountNumber: '10000001-7',
       createdAt: new Date(),
     };
-    db.accounts.push(source, destination);
+    failureAccount = {
+      publicId: `acc_${randomUUIDv7()}`,
+      userId: null,
+      type: AccountType.FAILURE_SIMULATION,
+      accountNumber: SIMULATED_FAILURE_ACCOUNT_NUMBER,
+      createdAt: new Date(),
+    };
+    db.accounts.push(source, destination, failureAccount);
     db.balances.set(source.publicId, 10_000n);
     db.balances.set(destination.publicId, 1_000n);
     db.names.set(senderId, 'Hállan Costa');
     db.names.set(recipientId, 'Maria Silva');
     accountEvents = new FakeAccountEventPublisher();
+    settlementScheduler = new FakeSettlementScheduler();
+    reverseInconsistentTransfer = new ReverseInconsistentTransfer(
+      new FakeUnitOfWork(db),
+      new FakeAccountRepository(db),
+      new FakeLedgerRepository(db),
+      accountEvents,
+    );
     transferFunds = new TransferFunds(
       new FakeUnitOfWork(db),
       new FakeAccountRepository(db),
@@ -364,6 +410,12 @@ describe('TransferFunds', () => {
       new FakeIdempotencyKeyRepository(db),
       new FakeUserNameDirectory(db),
       accountEvents,
+      new SimulatedTransferSettlement(),
+      reverseInconsistentTransfer,
+      settlementScheduler,
+      { delayMs: 2_000 },
+      { recordTransfer: vi.fn(), recordReversal: vi.fn() } as unknown as MetricsService,
+      { log: vi.fn(), error: vi.fn() } as never,
     );
   });
 
@@ -371,6 +423,8 @@ describe('TransferFunds', () => {
     const result = await transferFunds.execute(input);
 
     expect(result.replayed).toBe(false);
+    expect(result.status).toBe('COMPLETED');
+    expect(result.reversal).toBeUndefined();
     expect(result.amount).toBe(2_500n);
     expect(result.destinationAccountNumber).toBe('10000001-7');
     expect(result.destinationDisplayName).toBe('Maria Silva');
@@ -514,4 +568,157 @@ describe('TransferFunds', () => {
     expect(accountEvents.events).toEqual([]);
   });
 
+  describe('to the simulated failure account (99999999-9)', () => {
+    const failingInput = {
+      ...input,
+      destinationAccountNumber: SIMULATED_FAILURE_ACCOUNT_NUMBER,
+      idempotencyKey: 'trf-fail-1',
+    };
+
+    it('debits the sender immediately and returns PENDING_SETTLEMENT', async () => {
+      const result = await transferFunds.execute(failingInput);
+
+      expect(result.status).toBe('PENDING_SETTLEMENT');
+      expect(result.reversal).toBeUndefined();
+      expect(result.destinationDisplayName).toBe(SIMULATED_FAILURE_DISPLAY_NAME);
+      expect(result.sourceBalanceAfter).toBe(7_500n);
+      expect(db.transactions).toHaveLength(1);
+      expect(db.transactions[0]?.type).toBe('TRANSFER');
+      expect(db.balances.get(source.publicId)).toBe(7_500n);
+      expect(settlementScheduler.scheduledKeys).toEqual([
+        result.transaction.publicId,
+      ]);
+    });
+
+    it('reverses the transfer after settlement runs', async () => {
+      const result = await transferFunds.execute(failingInput);
+      await settlementScheduler.flush();
+
+      const [transfer, reversal] = db.transactions;
+      expect(db.transactions).toHaveLength(2);
+      expect(transfer?.publicId).toBe(result.transaction.publicId);
+      expect(reversal?.type).toBe('REVERSAL');
+      expect(reversal?.reversalOf).toBe(transfer?.publicId);
+      expect(reversal?.metadata).toMatchObject({
+        originalType: 'TRANSFER',
+        reason: 'inconsistency',
+        initiatedBy: 'system',
+        destinationAccountNumber: SIMULATED_FAILURE_ACCOUNT_NUMBER,
+        destinationDisplayName: SIMULATED_FAILURE_DISPLAY_NAME,
+      });
+      expect(reversal?.entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            accountPublicId: source.publicId,
+            amount: 2_500n,
+            balanceAfter: 10_000n,
+          }),
+          expect.objectContaining({
+            accountPublicId: failureAccount.publicId,
+            amount: -2_500n,
+            balanceAfter: 0n,
+          }),
+        ]),
+      );
+      expect(db.balances.get(source.publicId)).toBe(10_000n);
+      expect(db.balances.get(failureAccount.publicId)).toBe(0n);
+    });
+
+    it('publishes the system reversal to the sender', async () => {
+      const result = await transferFunds.execute(failingInput);
+      await settlementScheduler.flush();
+      const reversal = db.transactions.find((item) => item.type === 'REVERSAL');
+
+      expect(accountEvents.events).toContainEqual({
+        type: ACCOUNT_UPDATED_EVENT,
+        accountPublicId: source.publicId,
+        transactionPublicId: reversal!.publicId,
+        transactionType: 'REVERSAL',
+        originalType: 'TRANSFER',
+        amount: 2_500,
+        counterpartyName: SIMULATED_FAILURE_DISPLAY_NAME,
+      });
+      expect(result.status).toBe('PENDING_SETTLEMENT');
+    });
+
+    it('does not schedule a second settlement when the same key is replayed while pending', async () => {
+      const first = await transferFunds.execute(failingInput);
+      const second = await transferFunds.execute(failingInput);
+
+      expect(second.replayed).toBe(true);
+      expect(second.status).toBe('PENDING_SETTLEMENT');
+      expect(settlementScheduler.scheduledKeys).toEqual([
+        first.transaction.publicId,
+        first.transaction.publicId,
+      ]);
+      await settlementScheduler.flush();
+      expect(db.transactions).toHaveLength(2);
+      expect(db.balances.get(source.publicId)).toBe(10_000n);
+    });
+
+    it('returns the same reversal on a replay after settlement without posting again', async () => {
+      const first = await transferFunds.execute(failingInput);
+      await settlementScheduler.flush();
+      const second = await transferFunds.execute(failingInput);
+      const reversal = db.transactions.find((item) => item.type === 'REVERSAL');
+
+      expect(second.replayed).toBe(true);
+      expect(second.status).toBe('REVERSED');
+      expect(second.reversal?.transaction.publicId).toBe(reversal?.publicId);
+      expect(second.reversal?.transaction.publicId).not.toBe(
+        first.transaction.publicId,
+      );
+      expect(db.transactions).toHaveLength(2);
+      expect(db.balances.get(source.publicId)).toBe(10_000n);
+    });
+
+    it('reschedules settlement on replay if the process died before the reversal', async () => {
+      const first = await transferFunds.execute(failingInput);
+      const recoveredScheduler = new FakeSettlementScheduler();
+      const recovered = new TransferFunds(
+        new FakeUnitOfWork(db),
+        new FakeAccountRepository(db),
+        new FakeLedgerRepository(db),
+        new FakeIdempotencyKeyRepository(db),
+        new FakeUserNameDirectory(db),
+        accountEvents,
+        new SimulatedTransferSettlement(),
+        reverseInconsistentTransfer,
+        recoveredScheduler,
+        { delayMs: 2_000 },
+        { recordTransfer: vi.fn(), recordReversal: vi.fn() } as unknown as MetricsService,
+        { log: vi.fn(), error: vi.fn() } as never,
+      );
+
+      const replayed = await recovered.execute(failingInput);
+      expect(replayed.replayed).toBe(true);
+      expect(replayed.status).toBe('PENDING_SETTLEMENT');
+      expect(db.transactions).toHaveLength(1);
+
+      await recoveredScheduler.flush();
+      expect(db.transactions).toHaveLength(2);
+      expect(db.transactions[1]?.reversalOf).toBe(first.transaction.publicId);
+      expect(db.balances.get(source.publicId)).toBe(10_000n);
+    });
+
+    it('is idempotent when the system reversal runs twice', async () => {
+      const first = await transferFunds.execute(failingInput);
+      await settlementScheduler.flush();
+      const reversal = db.transactions.find((item) => item.type === 'REVERSAL');
+      const again = await reverseInconsistentTransfer.execute({
+        transactionPublicId: first.transaction.publicId,
+      });
+
+      expect(again.created).toBe(false);
+      expect(again.reversal.publicId).toBe(reversal?.publicId);
+      expect(db.transactions).toHaveLength(2);
+    });
+
+    it('still refuses the transfer when the sender has no funds', async () => {
+      await expect(
+        transferFunds.execute({ ...failingInput, amount: 10_001n }),
+      ).rejects.toBeInstanceOf(InsufficientFundsError);
+      expect(db.transactions).toHaveLength(0);
+    });
+  });
 });

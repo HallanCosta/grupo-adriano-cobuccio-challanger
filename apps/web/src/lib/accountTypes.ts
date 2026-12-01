@@ -21,6 +21,8 @@ export type AccountTransaction = {
   reversed: boolean;
   /** The recipient can still refund this movement (Devolver). */
   refundable: boolean;
+  /** True while a transfer to 99999999-9 is waiting for settlement. */
+  pendingSettlement?: boolean;
   createdAt: string;
 };
 
@@ -49,6 +51,12 @@ export const movementTitle = (transaction: AccountTransaction): string => {
     }
     return name ? `Transferência de ${name}` : "Transferência recebida";
   }
+  if (isReversal(transaction)) {
+    const name = transaction.counterpartyName;
+    return name
+      ? `Reversal da transferência para ${name}`
+      : "Reversal de transferência";
+  }
   if (transaction.type === "REFUND") {
     if (transaction.originalType === "DEPOSIT" || transaction.method) {
       return transaction.method
@@ -66,9 +74,14 @@ export const movementTitle = (transaction: AccountTransaction): string => {
   return transaction.type;
 };
 
-export const movementKindLabel = (type: string): string => {
-  if (type === "DEPOSIT") return "Depósito";
-  if (type === "TRANSFER") return "Transferência";
-  if (type === "REFUND") return "Devolução";
-  return type;
+/** REVERSAL: the system undid a transfer after an inconsistency (not a Devolução). */
+export const isReversal = (transaction: AccountTransaction): boolean =>
+  transaction.type === "REVERSAL";
+
+export const movementKindLabel = (transaction: AccountTransaction): string => {
+  if (isReversal(transaction)) return "Reversal";
+  if (transaction.type === "DEPOSIT") return "Depósito";
+  if (transaction.type === "TRANSFER") return "Transferência";
+  if (transaction.type === "REFUND") return "Devolução";
+  return transaction.type;
 };
