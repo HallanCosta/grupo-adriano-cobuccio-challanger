@@ -544,6 +544,28 @@ test.describe("account home (/carteira)", () => {
     await expect(page.getByText("Transferência para Maria Silva")).toBeVisible();
   });
 
+  test("masks the account number as NNNNNNNN-D", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await registerAndSignIn(page, request, baseURL, {
+      name: "Hállan Costa",
+      email: uniqueEmail(),
+    });
+
+    await openTransfer(page);
+    const accountField = page.getByRole("textbox", { name: "Número da conta" });
+    await expect(accountField).toHaveAttribute("maxlength", "10");
+
+    await accountField.pressSequentially("1234abc5678");
+    await expect(accountField).toHaveValue("12345678");
+    await accountField.pressSequentially("90");
+    await expect(accountField).toHaveValue("12345678-9");
+    await accountField.press("Backspace");
+    await expect(accountField).toHaveValue("12345678");
+  });
+
   test("blocks a transfer larger than the current balance", async ({
     page,
     request,

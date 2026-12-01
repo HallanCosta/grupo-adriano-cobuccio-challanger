@@ -21,3 +21,18 @@ export const isValidAccountNumber = (value: string): boolean => {
   const digit = value.slice(-1);
   return checkDigitFor(body) === digit;
 };
+
+/** Max length of a masked account number (`NNNNNNNN-D`). */
+export const ACCOUNT_NUMBER_MASKED_LENGTH = 10;
+
+/**
+ * Input mask `NNNNNNNN-D`: keeps digits only (at most 9) and inserts the
+ * hyphen before the check digit once it is typed, so backspace never gets
+ * stuck on the hyphen.
+ */
+export const maskAccountNumber = (value: string): string => {
+  const digits = value.replace(/\D/g, "").slice(0, BODY_LENGTH + 1);
+  return digits.length > BODY_LENGTH
+    ? `${digits.slice(0, BODY_LENGTH)}-${digits.slice(BODY_LENGTH)}`
+    : digits;
+};

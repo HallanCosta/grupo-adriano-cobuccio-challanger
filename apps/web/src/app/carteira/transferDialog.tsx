@@ -4,7 +4,6 @@ import {
   useActionState,
   useEffect,
   useState,
-  type ChangeEvent,
   type MouseEvent,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -82,8 +81,8 @@ const TransferDialogContent = ({
     if (event.target === event.currentTarget) handleClose();
   };
 
-  const handleAccountNumberChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setAccountNumber(event.target.value);
+  const handleAccountNumberChange = (value: string) => {
+    setAccountNumber(value);
     setAccountError("");
     setLookupError("");
     setRecipient(null);
