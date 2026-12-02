@@ -28,12 +28,19 @@ import { UserNameDirectory } from '@/modules/ledger/domain/ports/userNameDirecto
 import type { LedgerEntry } from '@/modules/ledger/domain/ledgerEntry.js';
 import type { Transaction } from '@/modules/ledger/domain/transaction.js';
 import { MetricsService } from '@/metrics/metricsService.js';
-import { SettlementScheduler } from '@/modules/ledger/domain/ports/settlementScheduler.js';
+import {
+  type DeadOutboxEventInput,
+  type EnqueueOutboxEventInput,
+  OutboxRepository,
+  type RetryOutboxEventInput,
+} from '@/modules/ledger/domain/ports/outboxRepository.js';
+import type { OutboxEvent } from '@/modules/ledger/domain/outboxEvent.js';
 import { SimulatedTransferSettlement } from '@/modules/ledger/infra/settlement/simulatedTransferSettlement.js';
 import {
   SIMULATED_FAILURE_ACCOUNT_NUMBER,
   SIMULATED_FAILURE_DISPLAY_NAME,
 } from '@/modules/ledger/domain/simulatedFailureAccount.js';
+import { ProcessOutboxEvents } from './processOutboxEvents.js';
 import { ReverseInconsistentTransfer } from './reverseInconsistentTransfer.js';
 import { TransferFunds } from './transferFunds.js';
 
@@ -54,7 +61,15 @@ class FakeDatabase {
   transactions: Transaction[] = [];
   keys: IdempotencyRecord[] = [];
   nextKeyId = 1n;
+  outbox: FakeOutboxRow[] = [];
+  nextOutboxId = 1n;
 }
+
+type FakeOutboxRow = OutboxEvent & {
+  status: 'PENDING' | 'PROCESSED' | 'DEAD';
+  delayMs: number;
+  lastError?: string;
+};
 
 class FakeUnitOfWork extends UnitOfWork {
   constructor(private readonly db: FakeDatabase) {
@@ -72,6 +87,8 @@ class FakeUnitOfWork extends UnitOfWork {
       })),
       keys: this.db.keys.map((record) => ({ ...record })),
       nextKeyId: this.db.nextKeyId,
+      outbox: this.db.outbox.map((row) => ({ ...row })),
+      nextOutboxId: this.db.nextOutboxId,
     };
     const tx = { db: snapshot } as unknown as FakeTx;
     const result = await work(tx);
@@ -81,7 +98,24 @@ class FakeUnitOfWork extends UnitOfWork {
     this.db.transactions = snapshot.transactions;
     this.db.keys = snapshot.keys;
     this.db.nextKeyId = snapshot.nextKeyId;
+    this.db.outbox = snapshot.outbox;
+    this.db.nextOutboxId = snapshot.nextOutboxId;
     return result;
+  }
+}
+
+/**
+ * The worker's UnitOfWork only holds outbox row locks; the reversal commits in
+ * its own UnitOfWork. Running it against the live fake database keeps the
+ * snapshot of one from overwriting the commit of the other.
+ */
+class FakeOutboxUnitOfWork extends UnitOfWork {
+  constructor(private readonly db: FakeDatabase) {
+    super();
+  }
+
+  run<T>(work: (tx: TransactionContext) => Promise<T>): Promise<T> {
+    return work({ db: this.db } as unknown as FakeTx);
   }
 }
 
@@ -315,24 +349,65 @@ class FakeUserNameDirectory extends UserNameDirectory {
 }
 
 
-class FakeSettlementScheduler extends SettlementScheduler {
-  private readonly queued = new Map<string, () => Promise<void>>();
-  readonly scheduledKeys: string[] = [];
-
-  schedule(key: string, work: () => Promise<void>, _delayMs?: number): void {
-    this.scheduledKeys.push(key);
-    if (this.queued.has(key)) {
-      return;
-    }
-    this.queued.set(key, work);
+class FakeOutboxRepository extends OutboxRepository {
+  constructor(private readonly initial: FakeDatabase) {
+    super();
   }
 
-  async flush(): Promise<void> {
-    const jobs = [...this.queued.values()];
-    this.queued.clear();
-    for (const work of jobs) {
-      await work();
+  private store(tx?: TransactionContext): FakeDatabase {
+    return tx ? (tx as FakeTx).db : this.initial;
+  }
+
+  private row(id: bigint, tx: TransactionContext): FakeOutboxRow {
+    const found = this.store(tx).outbox.find((item) => item.id === id);
+    if (!found) {
+      throw new Error('outbox row not found');
     }
+    return found;
+  }
+
+  async enqueue(input: EnqueueOutboxEventInput, tx: TransactionContext) {
+    const db = this.store(tx);
+    db.outbox.push({
+      id: db.nextOutboxId++,
+      type: input.type,
+      payload: input.payload,
+      attempts: 0,
+      status: 'PENDING',
+      delayMs: input.delayMs,
+    });
+  }
+
+  // The fake ignores available_at: every PENDING row is due.
+  async claimDue(limit: number, tx: TransactionContext) {
+    return this.store(tx)
+      .outbox.filter((item) => item.status === 'PENDING')
+      .slice(0, limit)
+      .map(({ id, type, payload, attempts }) => ({ id, type, payload, attempts }));
+  }
+
+  async markProcessed(id: bigint, tx: TransactionContext) {
+    this.row(id, tx).status = 'PROCESSED';
+  }
+
+  async scheduleRetry(id: bigint, input: RetryOutboxEventInput, tx: TransactionContext) {
+    Object.assign(this.row(id, tx), {
+      attempts: input.attempts,
+      lastError: input.error,
+      delayMs: input.delayMs,
+    });
+  }
+
+  async markDead(id: bigint, input: DeadOutboxEventInput, tx: TransactionContext) {
+    Object.assign(this.row(id, tx), {
+      status: 'DEAD',
+      attempts: input.attempts,
+      lastError: input.error,
+    });
+  }
+
+  async countPending() {
+    return this.initial.outbox.filter((item) => item.status === 'PENDING').length;
   }
 }
 
@@ -356,7 +431,7 @@ describe('TransferFunds', () => {
   let destination: Account;
   let failureAccount: Account;
   let accountEvents: FakeAccountEventPublisher;
-  let settlementScheduler: FakeSettlementScheduler;
+  let processOutboxEvents: ProcessOutboxEvents;
   let reverseInconsistentTransfer: ReverseInconsistentTransfer;
   let transferFunds: TransferFunds;
 
@@ -396,7 +471,6 @@ describe('TransferFunds', () => {
     db.names.set(senderId, 'Hállan Costa');
     db.names.set(recipientId, 'Maria Silva');
     accountEvents = new FakeAccountEventPublisher();
-    settlementScheduler = new FakeSettlementScheduler();
     reverseInconsistentTransfer = new ReverseInconsistentTransfer(
       new FakeUnitOfWork(db),
       new FakeAccountRepository(db),
@@ -411,19 +485,33 @@ describe('TransferFunds', () => {
       new FakeUserNameDirectory(db),
       accountEvents,
       new SimulatedTransferSettlement(),
-      reverseInconsistentTransfer,
-      settlementScheduler,
+      new FakeOutboxRepository(db),
       { delayMs: 2_000 },
-      { recordTransfer: vi.fn(), recordReversal: vi.fn() } as unknown as MetricsService,
-      { log: vi.fn(), error: vi.fn() } as never,
+    );
+    processOutboxEvents = new ProcessOutboxEvents(
+      new FakeOutboxUnitOfWork(db),
+      new FakeOutboxRepository(db),
+      new SimulatedTransferSettlement(),
+      reverseInconsistentTransfer,
+      { maxAttempts: 3, retryBaseMs: 1_000, retryMaxMs: 10_000 },
+      {
+        recordTransfer: vi.fn(),
+        recordReversal: vi.fn(),
+        recordOutboxEvent: vi.fn(),
+      } as unknown as MetricsService,
+      { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
     );
   });
+
+  const drainOutbox = () => processOutboxEvents.execute(10);
 
   it('posts a balanced transfer and moves the amount between user accounts', async () => {
     const result = await transferFunds.execute(input);
 
     expect(result.replayed).toBe(false);
     expect(result.status).toBe('COMPLETED');
+    // User-to-user transfers settle inline; nothing goes to the outbox.
+    expect(db.outbox).toEqual([]);
     expect(result.reversal).toBeUndefined();
     expect(result.amount).toBe(2_500n);
     expect(result.destinationAccountNumber).toBe('10000001-7');
@@ -585,14 +673,22 @@ describe('TransferFunds', () => {
       expect(db.transactions).toHaveLength(1);
       expect(db.transactions[0]?.type).toBe('TRANSFER');
       expect(db.balances.get(source.publicId)).toBe(7_500n);
-      expect(settlementScheduler.scheduledKeys).toEqual([
-        result.transaction.publicId,
+      expect(db.outbox).toEqual([
+        expect.objectContaining({
+          type: 'settlement.requested',
+          status: 'PENDING',
+          delayMs: 2_000,
+          payload: {
+            transactionPublicId: result.transaction.publicId,
+            destinationAccountNumber: SIMULATED_FAILURE_ACCOUNT_NUMBER,
+          },
+        }),
       ]);
     });
 
     it('reverses the transfer after settlement runs', async () => {
       const result = await transferFunds.execute(failingInput);
-      await settlementScheduler.flush();
+      await drainOutbox();
 
       const [transfer, reversal] = db.transactions;
       expect(db.transactions).toHaveLength(2);
@@ -626,7 +722,7 @@ describe('TransferFunds', () => {
 
     it('publishes the system reversal to the sender', async () => {
       const result = await transferFunds.execute(failingInput);
-      await settlementScheduler.flush();
+      await drainOutbox();
       const reversal = db.transactions.find((item) => item.type === 'REVERSAL');
 
       expect(accountEvents.events).toContainEqual({
@@ -641,24 +737,29 @@ describe('TransferFunds', () => {
       expect(result.status).toBe('PENDING_SETTLEMENT');
     });
 
-    it('does not schedule a second settlement when the same key is replayed while pending', async () => {
+    it('marks the outbox row processed after the reversal', async () => {
+      await transferFunds.execute(failingInput);
+      await drainOutbox();
+
+      expect(db.outbox.map((row) => row.status)).toEqual(['PROCESSED']);
+    });
+
+    it('does not enqueue a second settlement when the same key is replayed while pending', async () => {
       const first = await transferFunds.execute(failingInput);
       const second = await transferFunds.execute(failingInput);
 
       expect(second.replayed).toBe(true);
       expect(second.status).toBe('PENDING_SETTLEMENT');
-      expect(settlementScheduler.scheduledKeys).toEqual([
-        first.transaction.publicId,
-        first.transaction.publicId,
-      ]);
-      await settlementScheduler.flush();
+      expect(second.transaction.publicId).toBe(first.transaction.publicId);
+      expect(db.outbox).toHaveLength(1);
+      await drainOutbox();
       expect(db.transactions).toHaveLength(2);
       expect(db.balances.get(source.publicId)).toBe(10_000n);
     });
 
     it('returns the same reversal on a replay after settlement without posting again', async () => {
       const first = await transferFunds.execute(failingInput);
-      await settlementScheduler.flush();
+      await drainOutbox();
       const second = await transferFunds.execute(failingInput);
       const reversal = db.transactions.find((item) => item.type === 'REVERSAL');
 
@@ -672,38 +773,42 @@ describe('TransferFunds', () => {
       expect(db.balances.get(source.publicId)).toBe(10_000n);
     });
 
-    it('reschedules settlement on replay if the process died before the reversal', async () => {
+    it('reverses on the next worker run without a replay (restart recovery)', async () => {
       const first = await transferFunds.execute(failingInput);
-      const recoveredScheduler = new FakeSettlementScheduler();
-      const recovered = new TransferFunds(
-        new FakeUnitOfWork(db),
-        new FakeAccountRepository(db),
-        new FakeLedgerRepository(db),
-        new FakeIdempotencyKeyRepository(db),
-        new FakeUserNameDirectory(db),
-        accountEvents,
+      // A fresh worker (new process) only needs the committed outbox row.
+      const recovered = new ProcessOutboxEvents(
+        new FakeOutboxUnitOfWork(db),
+        new FakeOutboxRepository(db),
         new SimulatedTransferSettlement(),
         reverseInconsistentTransfer,
-        recoveredScheduler,
-        { delayMs: 2_000 },
-        { recordTransfer: vi.fn(), recordReversal: vi.fn() } as unknown as MetricsService,
-        { log: vi.fn(), error: vi.fn() } as never,
+        { maxAttempts: 3, retryBaseMs: 1_000, retryMaxMs: 10_000 },
+        {
+          recordTransfer: vi.fn(),
+          recordReversal: vi.fn(),
+          recordOutboxEvent: vi.fn(),
+        } as unknown as MetricsService,
+        { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
       );
 
-      const replayed = await recovered.execute(failingInput);
-      expect(replayed.replayed).toBe(true);
-      expect(replayed.status).toBe('PENDING_SETTLEMENT');
-      expect(db.transactions).toHaveLength(1);
-
-      await recoveredScheduler.flush();
+      await recovered.execute(10);
       expect(db.transactions).toHaveLength(2);
       expect(db.transactions[1]?.reversalOf).toBe(first.transaction.publicId);
       expect(db.balances.get(source.publicId)).toBe(10_000n);
     });
 
+    it('does not post a second reversal when the same row is processed again', async () => {
+      await transferFunds.execute(failingInput);
+      await drainOutbox();
+      db.outbox[0]!.status = 'PENDING';
+      await drainOutbox();
+
+      expect(db.transactions.filter((item) => item.type === 'REVERSAL')).toHaveLength(1);
+      expect(db.outbox[0]?.status).toBe('PROCESSED');
+    });
+
     it('is idempotent when the system reversal runs twice', async () => {
       const first = await transferFunds.execute(failingInput);
-      await settlementScheduler.flush();
+      await drainOutbox();
       const reversal = db.transactions.find((item) => item.type === 'REVERSAL');
       const again = await reverseInconsistentTransfer.execute({
         transactionPublicId: first.transaction.publicId,
@@ -719,6 +824,7 @@ describe('TransferFunds', () => {
         transferFunds.execute({ ...failingInput, amount: 10_001n }),
       ).rejects.toBeInstanceOf(InsufficientFundsError);
       expect(db.transactions).toHaveLength(0);
+      expect(db.outbox).toHaveLength(0);
     });
   });
 });

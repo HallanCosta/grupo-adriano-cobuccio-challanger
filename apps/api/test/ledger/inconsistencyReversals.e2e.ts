@@ -4,6 +4,7 @@ import pg from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '@/appModule.js';
+import { SETTLEMENT_CONFIG } from '@/modules/ledger/infra/settlement/settlementConfig.js';
 import { resetDatabase } from '@test/support/resetDatabase.js';
 
 const password = 's3nha-forte';
@@ -17,9 +18,14 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
     db = new pg.Client({ connectionString: process.env.DATABASE_URL });
     await db.connect();
 
+    // A short settlement delay keeps the pending phase observable; the
+    // outbox worker then reverses the transfer (OUTBOX_POLL_INTERVAL_MS=20).
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(SETTLEMENT_CONFIG)
+      .useValue({ delayMs: 1_500 })
+      .compile();
     app = moduleRef.createNestApplication();
     await app.init();
   });
@@ -65,7 +71,7 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
   const waitForReversal = async (
     token: string,
     transferId: string,
-    timeoutMs = 2_000,
+    timeoutMs = 5_000,
   ) => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -126,8 +132,21 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
     });
     expect(response.body.reversal).toBeUndefined();
 
-    // With delay 0 the reversal may already exist on the next request.
-    // The 201 body is the contract: the debit committed first.
+    // The settlement request was committed with the transfer (outbox).
+    const outbox = await db.query(
+      `SELECT type, status, payload FROM outbox_events`,
+    );
+    expect(outbox.rows).toEqual([
+      {
+        type: 'settlement.requested',
+        status: 'PENDING',
+        payload: {
+          transactionPublicId: response.body.id,
+          destinationAccountNumber: FAILURE_ACCOUNT,
+        },
+      },
+    ]);
+
     const pending = await request(app.getHttpServer())
       .get('/accounts/me')
       .set(auth(token))
@@ -143,10 +162,9 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
       refundable: false,
       counterpartyName: 'Conta de teste (falha simulada)',
     });
-    if (!pendingTransfer.reversed) {
-      expect(pending.body.balance).toBe(7_500);
-      expect(pendingTransfer.pendingSettlement).toBe(true);
-    }
+    expect(pending.body.balance).toBe(7_500);
+    expect(pendingTransfer.pendingSettlement).toBe(true);
+    expect(pendingTransfer.reversed).toBe(false);
 
     const { account, transfer, reversal } = await waitForReversal(
       token,
@@ -172,6 +190,13 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
       refundable: false,
     });
     expect(transfer.pendingSettlement).toBeUndefined();
+
+    const processed = await db.query(
+      `SELECT status, attempts, processed_at IS NOT NULL AS done FROM outbox_events`,
+    );
+    expect(processed.rows).toEqual([
+      { status: 'PROCESSED', attempts: 0, done: true },
+    ]);
 
     const metadata = await db.query(
       `SELECT reversal.metadata
