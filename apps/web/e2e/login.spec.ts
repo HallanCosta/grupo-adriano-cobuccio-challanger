@@ -220,3 +220,63 @@ test.describe("protected account page", () => {
     await page.waitForURL("**/login");
   });
 });
+
+test.describe("root path (/)", () => {
+  test("sends visitors without a session to the login page", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+  });
+
+  test("sends visitors with a session to the carteira", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const email = uniqueEmail();
+    await registerViaApi(request, { name: "Maria Silva", email });
+    const loginResponse = await request.post(`${API_URL}/auth/login`, {
+      data: { email, password: PASSWORD },
+    });
+    expect(loginResponse.ok()).toBeTruthy();
+    const session = (await loginResponse.json()) as { accessToken: string };
+
+    await page.context().addCookies([
+      {
+        name: SESSION_COOKIE,
+        value: session.accessToken,
+        url: baseURL ?? "http://localhost:3000",
+        httpOnly: true,
+      },
+    ]);
+
+    await page.goto("/");
+
+    await expect(page).toHaveURL(/\/carteira$/);
+    await expect(page.getByRole("heading", { name: "Olá, Maria" })).toBeVisible();
+  });
+
+  test("sends visitors with a forged token to the login page", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.addCookies([
+      {
+        name: SESSION_COOKIE,
+        value: "not-a-real-token",
+        url: baseURL ?? "http://localhost:3000",
+        httpOnly: true,
+      },
+    ]);
+
+    await page.goto("/");
+
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+  });
+});
+
