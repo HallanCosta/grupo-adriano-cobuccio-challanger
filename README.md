@@ -129,8 +129,8 @@ A API escuta na porta **3001** (`http://localhost:3001`).
 - `GET /accounts/me/transactions` — extrato paginado da conta autenticada (query `cursor` e `limit`; `nextCursor` para a próxima página)
 - `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
 - `GET /accounts/lookup?accountNumber=` — consulta o destinatário de uma transferência (nome completo)
-- `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos). Responde `status: "COMPLETED"` ou, para a conta de teste `99999999-9`, `status: "PENDING_SETTLEMENT"`; o reversal chega depois (~4 s, `SIMULATED_SETTLEMENT_DELAY_MS`), pelo worker do outbox, que consulta a fila a cada `OUTBOX_POLL_INTERVAL_MS` (padrão 500 ms). Um replay antes disso responde `PENDING_SETTLEMENT` (nada é reagendado); depois do reversal responde `status: "REVERSED"` com o bloco `reversal`
-- `POST /accounts/me/transactions/:id/refund` — devolução (refund) de um depósito (pelo depositante) ou de uma transferência (pelo destinatário) (header `Idempotency-Key`; uma transação só pode ser devolvida uma vez e não pode ser devolvida depois de revertida pelo sistema)
+- `POST /accounts/me/transfers` — transferência interna (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos). Responde `COMPLETED`, ou `PENDING_SETTLEMENT` para a conta de teste `99999999-9`, que é revertida depois (ver [Reversão por inconsistência](#reversão-por-inconsistência-reversal)).
+- `POST /accounts/me/transactions/:id/refund` — devolução de um depósito (pelo depositante) ou de uma transferência (pelo destinatário), com header `Idempotency-Key`. Cada transação só pode ser compensada uma vez.
 - `GET /accounts/me/events` — stream SSE (`account.updated`) da conta autenticada, depois que um depósito, transferência, devolução (`REFUND`) ou reversal do sistema (`REVERSAL`) é gravado
 - `GET /health` — saúde da API e checagem do Postgres
 - `GET /metrics` — métricas Prometheus (`prom-client`)
@@ -173,13 +173,11 @@ Uma transferência para a conta de teste `99999999-9` responde `201` com `status
 
 ### Transactional outbox
 
-A liquidação adiada não fica num `setTimeout` em memória: na mesma `UnitOfWork` que grava a transferência para `99999999-9`, a API insere em `outbox_events` uma linha `settlement.requested` com `available_at = now() + SIMULATED_SETTLEMENT_DELAY_MS`. A transferência e o pedido de liquidação são gravados juntos ou nenhum dos dois ([Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)).
+A liquidação não fica num `setTimeout` em memória: na mesma `UnitOfWork` da transferência, a API grava um `settlement.requested` em `outbox_events`, então a transferência e o pedido de liquidação são salvos juntos ou nenhum dos dois ([Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)).
 
-O `OutboxWorker` sobe com a API e, a cada `OUTBOX_POLL_INTERVAL_MS`, pega as linhas vencidas com `SELECT ... FOR UPDATE SKIP LOCKED`, então dois workers nunca tratam a mesma linha ao mesmo tempo. Para cada linha ele roda `TransferSettlement`; se a liquidação falha, chama `ReverseInconsistentTransfer`, que é idempotente pelo índice único de `reversal_of`, e marca a linha `PROCESSED`.
-
-Erros transitórios voltam para a fila com backoff exponencial (`OUTBOX_RETRY_BASE_MS`, dobrando a cada tentativa); depois de `OUTBOX_MAX_ATTEMPTS` a linha vira `DEAD` e é registrada no log. Se a API cair entre a transferência e a liquidação, a linha continua `PENDING` e o próximo processo faz o reversal sozinho, sem replay do cliente. No desligamento (`SIGTERM`), o worker para de consultar e espera o lote em andamento.
-
-Métricas: `outbox_events_processed_total{type,outcome}` e `outbox_events_pending`.
+- O `OutboxWorker` busca os eventos vencidos com `FOR UPDATE SKIP LOCKED`, então dois workers nunca pegam o mesmo evento.
+- Uma falha temporária volta para a fila com backoff; depois de `OUTBOX_MAX_ATTEMPTS` o evento vira `DEAD`.
+- Se a API cair, o evento continua `PENDING` e o reversal acontece quando ela volta, sem o cliente reenviar.
 
 ### Drizzle
 
