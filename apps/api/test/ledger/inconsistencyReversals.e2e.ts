@@ -18,13 +18,13 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
     db = new pg.Client({ connectionString: process.env.DATABASE_URL });
     await db.connect();
 
-    // A short settlement delay keeps the pending phase observable; the
-    // outbox worker then reverses the transfer (OUTBOX_POLL_INTERVAL_MS=20).
+    // A long settlement delay keeps the pending phase observable no matter
+    // how long setup takes; waitForReversal then makes the outbox row due.
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(SETTLEMENT_CONFIG)
-      .useValue({ delayMs: 1_500 })
+      .useValue({ delayMs: 30_000 })
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
@@ -68,11 +68,20 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
       .send({ destinationAccountNumber: FAILURE_ACCOUNT, amount });
 
 
+  /** Lets the worker pick up PENDING settlement rows immediately. */
+  const makeOutboxDue = async () => {
+    await db.query(
+      `UPDATE outbox_events SET available_at = now() WHERE status = 'PENDING'`,
+    );
+  };
+
   const waitForReversal = async (
     token: string,
     transferId: string,
+    expectedBalance = 10_000,
     timeoutMs = 5_000,
   ) => {
+    await makeOutboxDue();
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const account = await request(app.getHttpServer())
@@ -85,7 +94,13 @@ describe('automatic reversal on simulated inconsistency (e2e)', () => {
       const reversal = account.body.transactions.find(
         (item: { reversalOf?: string }) => item.reversalOf === transferId,
       );
-      if (transfer?.reversed && reversal) {
+      // GetAccount reads balance and movements in parallel, so the reversal
+      // can appear a moment before the restored balance.
+      if (
+        transfer?.reversed &&
+        reversal &&
+        account.body.balance === expectedBalance
+      ) {
         return { account, transfer, reversal };
       }
       await new Promise((resolve) => setTimeout(resolve, 20));

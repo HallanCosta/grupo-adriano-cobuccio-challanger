@@ -196,7 +196,22 @@ describe('transactional outbox for deferred settlement (e2e)', () => {
 
     // "Process" 2 starts; its worker picks the committed row up by itself.
     const restarted = await start();
-    await waitFor(async () => (await countReversals(transfer.body.id)) === 1);
+    // The reversal commits in its own UnitOfWork before the outbox row is
+    // marked PROCESSED, so wait for both (and the restored balance).
+    await waitFor(async () => {
+      if ((await countReversals(transfer.body.id)) !== 1) {
+        return false;
+      }
+      const rows = await outboxRows();
+      if (rows[0]?.status !== 'PROCESSED') {
+        return false;
+      }
+      const account = await request(restarted.getHttpServer())
+        .get('/accounts/me')
+        .set(auth(token))
+        .expect(200);
+      return account.body.balance === 10_000;
+    });
 
     expect(await outboxRows()).toEqual([
       { status: 'PROCESSED', attempts: 0, last_error: null },

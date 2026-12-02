@@ -29,7 +29,7 @@ cp .env.example .env
 pnpm compose:down && pnpm compose:up   # docker compose down / docker compose up --build -d
 ```
 
-As migrations são aplicadas automaticamente (serviço `migrate`) antes da API subir. Logs: `docker compose logs -f`.
+As migrations são aplicadas automaticamente (serviço `migrate`) antes da API subir. Logs: `docker compose logs -f`. Na primeira vez, `pnpm compose:up` também instala as dependências no host (`pnpm install`). Se o `migrate` falhar com erro de senha do Postgres, um volume antigo `gac_postgres_data` pode ter sido criado com outra senha: apague-o com `docker volume rm gac_postgres_data` (isso apaga os dados) e suba de novo.
 
 | Serviço  | URL                           |
 |----------|-------------------------------|
