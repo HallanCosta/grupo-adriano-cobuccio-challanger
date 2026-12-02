@@ -2,7 +2,7 @@
 
 ![Home da carteira de Hállan Costa com saldo de R$ 500,00, as movimentações recentes (Depósito, Devolução, Revertida e Reversal em amarelo) e um aviso em tempo real de que Maria Silva devolveu R$ 80,00](docs/assets/carteira.png)
 
-Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**. O termo GAC usado no projeto é abreviação de **Grupo Adriano Cobuccio**
+Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**. O termo GAC usado no projeto é abreviação de **Grupo Adriano Cobuccio**.
 
 ## 📑 Sumário
 
@@ -43,7 +43,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Metrics  | http://localhost:3001/metrics |
 | Postgres | `127.0.0.1:5432`              |
 
-Métricas em `/metrics`: `http_requests_total`, `http_request_duration_seconds`, `ledger_transfers_total`, `ledger_transfer_amount_cents_total`, `ledger_transfer_lookups_total`, `ledger_refunds_total`, `ledger_refund_amount_cents_total`, `ledger_reversals_total`, `ledger_reversal_amount_cents_total`, `sse_connections_open` e `sse_events_sent_total`.
+Métricas em `/metrics`: `http_requests_total`, `http_request_duration_seconds`, `ledger_transfers_total`, `ledger_transfer_amount_cents_total`, `ledger_transfer_lookups_total`, `ledger_refunds_total`, `ledger_refund_amount_cents_total`, `ledger_reversals_total`, `ledger_reversal_amount_cents_total`, `outbox_events_processed_total`, `outbox_events_pending`, `sse_connections_open` e `sse_events_sent_total`.
 
 ### Testando na prática
 
@@ -107,7 +107,7 @@ Outros scripts: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm db:migrate`.
 
 ## 🧱 Modelagem de dados
 
-![Modelagem de dados da carteira GAC: tabelas users, accounts, transactions, ledger_entries e idempotency_keys, com os enums account_type e transaction_type e a sequence account_number_seq](docs/assets/data-model.png)
+![Modelagem de dados da carteira GAC: tabelas users, accounts, transactions, ledger_entries, idempotency_keys e outbox_events, com os enums account_type, transaction_type e outbox_event_status e a sequence account_number_seq](docs/assets/data-model.png)
 
 Fonte editável: [`data-model.excalidraw`](docs/assets/data-model.excalidraw) (abre em [excalidraw.com](https://excalidraw.com)).
 
@@ -115,6 +115,7 @@ Fonte editável: [`data-model.excalidraw`](docs/assets/data-model.excalidraw) (a
 - Os lançamentos são imutáveis (o banco recusa `UPDATE` e `DELETE`), em centavos `bigint`, com `amount <> 0`.
 - `transactions.reversal_of` é único e liga um `REFUND` ou um `REVERSAL` à transação original, então ela é compensada no máximo uma vez.
 - `idempotency_keys` é único por `(user_id, key)`.
+- `outbox_events` é o outbox transacional: guarda o trabalho que precisa acontecer depois do commit (hoje `settlement.requested`, com `status` `PENDING`/`PROCESSED`/`DEAD`, `attempts`, `available_at` e `last_error`). Um índice parcial em `(available_at, id) WHERE status = 'PENDING'` mantém a busca do worker barata.
 - Contas de sistema (`EXTERNAL_CASH`, `SYSTEM_EQUITY`, `FAILURE_SIMULATION`) não têm `user_id`; só o tipo `USER` pertence a um usuário.
 
 ## 🔌 Endpoints
@@ -128,7 +129,7 @@ A API escuta na porta **3001** (`http://localhost:3001`).
 - `GET /accounts/me/transactions` — extrato paginado da conta autenticada (query `cursor` e `limit`; `nextCursor` para a próxima página)
 - `POST /accounts/me/deposits` — depósito autenticado (header `Idempotency-Key`; método `Pix` ou `Boleto`; 422 se `EXTERNAL_CASH` não cobrir o valor)
 - `GET /accounts/lookup?accountNumber=` — consulta o destinatário de uma transferência (nome completo)
-- `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos). Responde `status: "COMPLETED"` ou, para a conta de teste `99999999-9`, `status: "PENDING_SETTLEMENT"`; o reversal chega depois (~4 s, `SIMULATED_SETTLEMENT_DELAY_MS`). Um replay depois do reversal responde `status: "REVERSED"` com o bloco `reversal`
+- `POST /accounts/me/transfers` — transferência interna autenticada (header `Idempotency-Key`; body `{ destinationAccountNumber, amount }` em centavos). Responde `status: "COMPLETED"` ou, para a conta de teste `99999999-9`, `status: "PENDING_SETTLEMENT"`; o reversal chega depois (~4 s, `SIMULATED_SETTLEMENT_DELAY_MS`), pelo worker do outbox, que consulta a fila a cada `OUTBOX_POLL_INTERVAL_MS` (padrão 500 ms). Um replay antes disso responde `PENDING_SETTLEMENT` (nada é reagendado); depois do reversal responde `status: "REVERSED"` com o bloco `reversal`
 - `POST /accounts/me/transactions/:id/refund` — devolução (refund) de um depósito (pelo depositante) ou de uma transferência (pelo destinatário) (header `Idempotency-Key`; uma transação só pode ser devolvida uma vez e não pode ser devolvida depois de revertida pelo sistema)
 - `GET /accounts/me/events` — stream SSE (`account.updated`) da conta autenticada, depois que um depósito, transferência, devolução (`REFUND`) ou reversal do sistema (`REVERSAL`) é gravado
 - `GET /health` — saúde da API e checagem do Postgres
@@ -151,6 +152,8 @@ A API escuta na porta **3001** (`http://localhost:3001`).
 **Idempotency-Key.** O header `Idempotency-Key` impede que a mesma operação seja processada duas vezes por engano. A mesma chave com o mesmo payload devolve o resultado original; a mesma chave com payload diferente responde 409.
 
 **Resposta `201` com `PENDING_SETTLEMENT`.** Uma transferência para a conta de teste `99999999-9` responde `201` com `status: "PENDING_SETTLEMENT"` porque o dinheiro já saiu e a transação já está gravada; a liquidação é que falha depois. Um `4xx` sugeriria que nada aconteceu; um `5xx` convidaria a retentar. Um replay com a mesma `Idempotency-Key`, depois do reversal, responde `status: "REVERSED"`.
+
+**Transactional outbox.** A liquidação adiada não fica num `setTimeout` em memória: na mesma `UnitOfWork` que grava a transferência para `99999999-9`, a API insere em `outbox_events` uma linha `settlement.requested` com `available_at = now() + SIMULATED_SETTLEMENT_DELAY_MS`. A transferência e o pedido de liquidação são gravados juntos ou nenhum dos dois ([Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)). O `OutboxWorker` sobe com a API e, a cada `OUTBOX_POLL_INTERVAL_MS`, pega as linhas vencidas com `SELECT ... FOR UPDATE SKIP LOCKED`, então dois workers nunca tratam a mesma linha ao mesmo tempo. Para cada linha ele roda `TransferSettlement`; se a liquidação falha, chama `ReverseInconsistentTransfer`, que é idempotente pelo índice único de `reversal_of`, e marca a linha `PROCESSED`. Erros transitórios voltam para a fila com backoff exponencial (`OUTBOX_RETRY_BASE_MS`, dobrando a cada tentativa); depois de `OUTBOX_MAX_ATTEMPTS` a linha vira `DEAD` e é registrada no log. Se a API cair entre a transferência e a liquidação, a linha continua `PENDING` e o próximo processo faz o reversal sozinho, sem replay do cliente. No desligamento (`SIGTERM`), o worker para de consultar e espera o lote em andamento. Métricas: `outbox_events_processed_total{type,outcome}` e `outbox_events_pending`.
 
 **Drizzle.** O ORM é fortemente tipado e deixa explícito o controle de concorrência com `SELECT ... FOR UPDATE`, adquirindo locks nas linhas envolvidas. As contas são bloqueadas na ordem estável do `id` interno, para evitar deadlock. O Postgres serializa operações simultâneas de saldo sobre as mesmas contas. Ver [Race conditions e locks](https://dev.to/lerian/race-conditions-e-locks-garantindo-a-integridade-das-transacoes-financeiras-24b3).
 
@@ -212,25 +215,33 @@ Depositar: [`depositFunds.ts`](apps/api/src/modules/ledger/application/commands/
 [`refundActions.ts`](apps/web/src/app/carteira/refundActions.ts),
 [`refunds.e2e.ts`](apps/api/test/ledger/refunds.e2e.ts).
 
-**Reversão por inconsistência (reversal).** Em caso de inconsistência, o sistema reverte sozinho, depois da liquidação — como no [artigo da GoCardless](https://gocardless.com/en-us/guides/posts/difference-between-refund-and-reversal-transaction): refund é pedido por quem recebeu, depois de concluído (nossa Devolução); reversal é o sistema desfazendo por erro ou falha. Uma transferência para a conta de teste `99999999-9` debita o remetente, responde `201` com `status: "PENDING_SETTLEMENT"` e já aparece no extrato (com o status “Em liquidação”). Cerca de 4 segundos depois (`SIMULATED_SETTLEMENT_DELAY_MS`), a etapa de liquidação (`TransferSettlement`) falha de propósito. `ReverseInconsistentTransfer` então cria, em outra `UnitOfWork`, um `REVERSAL` com `reason: "inconsistency"` e `initiatedBy: "system"`, publica `account.updated` e o valor volta para a conta. É idempotente e não tem endpoint: só o sistema o dispara. No extrato o lançamento passa a **Revertida** e o reversal aparece como **Reversal**, em amarelo.
+**Reversão por inconsistência (reversal).** Em caso de inconsistência, o sistema reverte sozinho, depois da liquidação — como no [artigo da GoCardless](https://gocardless.com/en-us/guides/posts/difference-between-refund-and-reversal-transaction): refund é pedido por quem recebeu, depois de concluído (nossa Devolução); reversal é o sistema desfazendo por erro ou falha. Uma transferência para a conta de teste `99999999-9` debita o remetente, responde `201` com `status: "PENDING_SETTLEMENT"` e já aparece no extrato (com o status “Em liquidação”). O pedido de liquidação é gravado no outbox (`outbox_events`) na mesma transação da transferência. Cerca de 4 segundos depois (`SIMULATED_SETTLEMENT_DELAY_MS`), o worker do outbox roda a etapa de liquidação (`TransferSettlement`), que falha de propósito. `ReverseInconsistentTransfer` então cria, em outra `UnitOfWork`, um `REVERSAL` com `reason: "inconsistency"` e `initiatedBy: "system"`, publica `account.updated` e o valor volta para a conta. É idempotente e não tem endpoint: só o sistema o dispara. Como o pedido está no banco, o reversal acontece mesmo se a API reiniciar logo depois da transferência. No extrato o lançamento passa a **Revertida** e o reversal aparece como **Reversal**, em amarelo.
 [`reverseInconsistentTransfer.ts`](apps/api/src/modules/ledger/application/commands/reverseInconsistentTransfer.ts),
 [`simulatedTransferSettlement.ts`](apps/api/src/modules/ledger/infra/settlement/simulatedTransferSettlement.ts),
-[`delayedSettlementScheduler.ts`](apps/api/src/modules/ledger/infra/settlement/delayedSettlementScheduler.ts),
+[`processOutboxEvents.ts`](apps/api/src/modules/ledger/application/commands/processOutboxEvents.ts),
+[`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts),
+[`drizzleOutboxRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleOutboxRepository.ts),
 [`simulatedFailureAccount.ts`](apps/api/src/modules/ledger/domain/simulatedFailureAccount.ts),
 [`accountEventToastMessage.ts`](apps/web/src/lib/accountEventToastMessage.ts),
-[`inconsistencyReversals.e2e.ts`](apps/api/test/ledger/inconsistencyReversals.e2e.ts).
+[`inconsistencyReversals.e2e.ts`](apps/api/test/ledger/inconsistencyReversals.e2e.ts),
+[`outbox.e2e.ts`](apps/api/test/ledger/outbox.e2e.ts).
 
-**Diferenciais.** [Docker Compose](docker-compose.yml); testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`; este README; observabilidade em [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts) e logs com `x-correlation-id` em [`appModule.ts`](apps/api/src/appModule.ts); Server Actions em cadastro, login, depósito, transferência e devolução.
+**Diferenciais.** [Docker Compose](docker-compose.yml); testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`; este README; observabilidade em [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts) e logs com `x-correlation-id` em [`appModule.ts`](apps/api/src/appModule.ts); outbox transacional e reversal automático por inconsistência em [`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts); Server Actions em cadastro, login, depósito, transferência e devolução.
 
 ## 🔭 Implementações futuras
 
-- **Fila assíncrona.** BullMQ + Redis para tarefas em segundo plano, como notificações e conciliação — hoje essas ações rodam no pedido HTTP, sem fila.
-- **SSE em várias réplicas.** O publisher atual (`InProcessAccountEventPublisher`) fica em memória no mesmo processo. Para várias instâncias da API, os eventos precisariam ser distribuídos com `LISTEN`/`NOTIFY` do Postgres (ou Redis pub/sub).
-- **Chaves Pix.** Ainda não há cadastro nem pagamento por chave Pix; no depósito, Pix entra só como metadado do método, sem gateway.
-- **Recuperação de senha.** Não há fluxo de “esqueci a senha” ou redefinição.
-- **Refresh token.** A sessão usa um único JWT no cookie `gac_session`; não há refresh token.
-- **Rate limiting.** Não há limite de requisições nas rotas de autenticação ou nas operações da carteira.
-- **Conciliação e reversão administrativa.** A reversão por inconsistência hoje é demonstrada com a conta `99999999-9`: a liquidação roda uns 4 segundos depois, no mesmo processo, com `setTimeout`. Se o processo cair entre a transferência e a reversão, um novo envio com a mesma `Idempotency-Key` reagenda a liquidação (o índice único de `reversal_of` impede duplicata). Faltam um outbox com job de conciliação, que encontre transferências não liquidadas, e uma reversão disparada por um operador.
+- **Segurança**
+  - **Rate limiting.** Não há limite de requisições nas rotas de autenticação ou nas operações da carteira.
+  - **Refresh token.** A sessão usa um único JWT no cookie `gac_session`; não há refresh token.
+  - **Recuperação de senha.** Não há fluxo de “esqueci a senha” ou redefinição.
+- **Escala**
+  - **SSE em várias réplicas.** O publisher atual (`InProcessAccountEventPublisher`) fica em memória no mesmo processo. Para várias instâncias da API, os eventos precisariam ser distribuídos com `LISTEN`/`NOTIFY` do Postgres (ou Redis pub/sub). O reversal já é durável pelo outbox, mas o `account.updated` que ele publica só chega às conexões SSE do processo que o processou.
+  - **Fila dedicada** (BullMQ/Redis ou similar) só se o volume crescer — hoje o processamento assíncrono da liquidação e do reversal já roda no outbox transacional no Postgres.
+- **Operação**
+  - **Conciliação e operação.** Comparar o ledger com o extrato de um parceiro externo para detectar inconsistências reais, ter uma tela para investigar e reprocessar eventos `DEAD` do outbox e permitir uma reversão disparada por um operador, com auditoria.
+  - Limpeza de chaves de idempotência antigas (TTL) e arquivamento de eventos `PROCESSED` do outbox, já que as tabelas `idempotency_keys` e `outbox_events` só crescem.
+- **Produto**
+  - **Chaves Pix.** Ainda não há cadastro nem pagamento por chave Pix; no depósito, Pix entra só como metadado do método, sem gateway.
 
 ## 👨‍💻 Contribuidores
 |Autor|
