@@ -4,6 +4,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { expectSingleBalance } from "./expectSingleBalance";
 import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -413,7 +414,7 @@ test.describe("account home (/carteira)", () => {
 
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 10,00");
+    await expectSingleBalance(page, "R$ 10,00");
     await expect(page.getByText("Depósito via Pix")).toBeVisible();
     await expect(page.getByText("+ R$ 10,00")).toBeVisible();
   });
@@ -450,9 +451,7 @@ test.describe("account home (/carteira)", () => {
 
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 25,00", {
-      timeout: 15_000,
-    });
+    await expectSingleBalance(page, "R$ 25,00");
     await expect(page.getByText("Depósito via Pix")).toHaveCount(1);
   });
 
@@ -510,7 +509,7 @@ test.describe("account home (/carteira)", () => {
       page.getByRole("heading", { name: "Depósito concluído" }),
     ).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+    await expectSingleBalance(page, "R$ 50,00");
 
     await openTransfer(page);
     await page.getByRole("textbox", { name: "Número da conta" }).fill("10000000-0");
@@ -546,7 +545,7 @@ test.describe("account home (/carteira)", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("transfer-receipt-id")).toBeVisible();
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 40,00");
+    await expectSingleBalance(page, "R$ 40,00");
     await expect(page.getByText("Transferência para Maria Silva")).toBeVisible();
   });
 
@@ -606,15 +605,13 @@ test.describe("account home (/carteira)", () => {
     await expect(page.getByTestId("transfer-receipt-id")).toBeVisible();
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
 
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 40,00");
+    await expectSingleBalance(page, "R$ 40,00");
     await expect(
       page.getByText("Transferência para Conta de teste (falha simulada)"),
     ).toBeVisible();
     await expect(page.getByText("Em liquidação")).toBeVisible();
 
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00", {
-      timeout: 15_000,
-    });
+    await expectSingleBalance(page, "R$ 50,00");
     await expect(
       page.getByText("Reversal da transferência para Conta de teste (falha simulada)"),
     ).toBeVisible();
@@ -717,7 +714,7 @@ test.describe("account home (/carteira)", () => {
       page.getByRole("heading", { name: "Depósito concluído" }),
     ).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+    await expectSingleBalance(page, "R$ 50,00");
     await expect(page.getByText("Depósito via Pix")).toBeVisible();
 
     await page.getByRole("button", { name: "Devolver" }).click();
@@ -731,7 +728,7 @@ test.describe("account home (/carteira)", () => {
     await expect(page.getByTestId("refund-receipt-id")).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Fechar" }).filter({ hasText: "Fechar" }).click();
 
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 0,00");
+    await expectSingleBalance(page, "R$ 0,00");
     await expect(page.getByText("Devolução de depósito via Pix")).toBeVisible();
     await expect(page.getByText("Devolvido", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Devolver" })).toHaveCount(0);
@@ -807,9 +804,7 @@ test.describe("account home (/carteira)", () => {
       .filter({ hasText: "Fechar" })
       .click();
 
-    await expect(recipientPage.getByTestId("account-balance")).toHaveText(
-      "R$ 0,00",
-    );
+    await expectSingleBalance(recipientPage, "R$ 0,00");
     await expect(
       recipientPage.getByText("Devolução para Hállan Costa"),
     ).toBeVisible();

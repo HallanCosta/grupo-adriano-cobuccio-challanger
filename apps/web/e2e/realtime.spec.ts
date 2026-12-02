@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { expectSingleBalance } from "./expectSingleBalance";
 
 const API_URL = process.env.PLAYWRIGHT_API_URL ?? "http://localhost:3001";
 const SESSION_COOKIE = "gac_session";
@@ -140,7 +141,7 @@ test.describe("carteira realtime updates", () => {
     });
 
     await depositReais(page, "5000");
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+    await expectSingleBalance(page, "R$ 50,00");
 
     const recipientPage = await browser.newPage();
     await openCarteiraAs(recipientPage, baseURL, recipient.accessToken);
@@ -150,15 +151,13 @@ test.describe("carteira realtime updates", () => {
     await waitForRealtime(recipientPage);
 
     await transferReais(page, recipient.accountNumber, "1000");
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 40,00");
+    await expectSingleBalance(page, "R$ 40,00");
 
     await expect(recipientPage.getByTestId("account-event-toast")).toHaveText(
       "Você recebeu R$ 10,00 de Hállan Costa",
       { timeout: 15_000 },
     );
-    await expect(recipientPage.getByTestId("account-balance")).toHaveText(
-      "R$ 10,00",
-    );
+    await expectSingleBalance(recipientPage, "R$ 10,00");
     await expect(
       recipientPage.getByText("Transferência de Hállan Costa"),
     ).toBeVisible();
@@ -189,10 +188,7 @@ test.describe("carteira realtime updates", () => {
     await waitForRealtime(page);
 
     await transferReais(page, recipient.accountNumber, "1000");
-    await expect(recipientPage.getByTestId("account-balance")).toHaveText(
-      "R$ 10,00",
-      { timeout: 15_000 },
-    );
+    await expectSingleBalance(recipientPage, "R$ 10,00");
 
     const recipientTransferRow = recipientPage
       .locator("li")
@@ -218,7 +214,7 @@ test.describe("carteira realtime updates", () => {
       "Maria Silva devolveu R$ 10,00",
       { timeout: 15_000 },
     );
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 50,00");
+    await expectSingleBalance(page, "R$ 50,00");
     await expect(page.getByText("Devolução de Maria Silva")).toBeVisible();
 
     await recipientPage.close();
