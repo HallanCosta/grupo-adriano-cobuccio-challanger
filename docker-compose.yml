@@ -57,6 +57,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env (veja .env.example)}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-3600}
       SIMULATED_SETTLEMENT_DELAY_MS: ${SIMULATED_SETTLEMENT_DELAY_MS:-4000}
+      OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-500}
     depends_on:
       postgres:
         condition: service_healthy
