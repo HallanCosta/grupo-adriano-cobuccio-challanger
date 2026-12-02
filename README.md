@@ -33,7 +33,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 
 | Serviço  | URL                           |
 |----------|-------------------------------|
-| Web      | http://localhost:3000         |
+| Web      | http://localhost:3000 (vai para `/login`, ou `/carteira` se já houver sessão) |
 | Cadastro | http://localhost:3000/cadastro |
 | Login    | http://localhost:3000/login    |
 | Carteira | http://localhost:3000/carteira (saldo, as 6 movimentações mais recentes, depósito, transferência, devolução, Reversal e extrato em tempo real; exige login) |
