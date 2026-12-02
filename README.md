@@ -13,7 +13,7 @@ Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`
 5. [🧱 Modelagem de dados](#-modelagem-de-dados)
 6. [🔌 Endpoints](#-endpoints)
 7. [🧠 Algumas decisões do projeto](#-algumas-decisões-do-projeto)
-8. [✅ Requisitos e onde estão no código](#-requisitos-e-onde-estão-no-código)
+8. [✅ Requisitos](#-requisitos)
 9. [🔭 Implementações futuras](#-implementações-futuras)
 10. [👨‍💻 Contribuidores](#-contribuidores)
 
@@ -137,96 +137,122 @@ A API escuta na porta **3001** (`http://localhost:3001`).
 
 ## 🧠 Algumas decisões do projeto
 
-**Repository.** O domínio e a aplicação dependem de portas (`LedgerRepository`, `AccountRepository`, `IdempotencyKeyRepository`, `UserRepository`). Essas interfaces ficam em `domain/ports`; o Drizzle as implementa no infra (`DrizzleLedgerRepository` e as demais), na direção da inversão de dependência (DIP).
+### Repository
 
-**Use case.** Cada ação é uma classe com uma responsabilidade: comandos como `RegisterUser`, `Authenticate`, `DepositFunds`, `TransferFunds`, `RefundTransaction` e `ReverseInconsistentTransfer`, e consultas no estilo CQS como `GetAccount`, `ListAccountTransactions` e `LookupRecipient`.
+O domínio e a aplicação dependem de portas (`LedgerRepository`, `AccountRepository`, `IdempotencyKeyRepository`, `UserRepository`). Essas interfaces ficam em `domain/ports`; o Drizzle as implementa no infra (`DrizzleLedgerRepository` e as demais), na direção da inversão de dependência (DIP).
 
-**Unit of Work.** A [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) (`UnitOfWork`) envolve o débito de uma conta e o crédito da outra na mesma transação: ou os dois lançamentos são gravados, ou nada é persistido.
+### Use case
 
-**Money em centavos.** Os valores trafegam como `bigint` em centavos inteiros (por exemplo em `LedgerPosting`), nunca `float`, evitando erros de arredondamento. Ver [Currency as Value](https://martinfowler.com/bliki/CurrencyAsValue.html).
+Cada ação é uma classe com uma responsabilidade: comandos como `RegisterUser`, `Authenticate`, `DepositFunds`, `TransferFunds`, `RefundTransaction` e `ReverseInconsistentTransfer`, e consultas no estilo CQS como `GetAccount`, `ListAccountTransactions` e `LookupRecipient`.
 
-**Ledger.** Os lançamentos contábeis são imutáveis. Em vez de atualizar um campo de saldo, cada transação segue partidas dobradas: exatamente um débito e um crédito que se anulam. Não há coluna de saldo em `accounts`; o saldo atual é o `balance_after` do último lançamento da conta. Nada é editado: uma devolução (`REFUND`, pedida pelo usuário) ou um reversal (`REVERSAL`, feito pelo sistema por inconsistência) cria uma nova transação com lançamentos opostos.
+### Unit of Work
 
-**Refund e reversal compartilham a lógica de compensação.** Os dois usam `buildCompensatingPostings` em [`compensation.ts`](apps/api/src/modules/ledger/domain/compensation.ts) e se ligam à original pela coluna única `reversal_of`, então a movimentação é compensada no máximo uma vez. Devolver algo já revertido responde 409 `ALREADY_REVERSED`; devolver duas vezes, 409 `ALREADY_REFUNDED`. A diferença está no tipo (`REFUND` x `REVERSAL`), em `initiatedBy` (`user` x `system`), no rótulo do extrato e nas métricas (`ledger_refunds_total` x `ledger_reversals_total`).
+A [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) (`UnitOfWork`) envolve o débito de uma conta e o crédito da outra na mesma transação: ou os dois lançamentos são gravados, ou nada é persistido.
 
-**Idempotency-Key.** O header `Idempotency-Key` impede que a mesma operação seja processada duas vezes por engano. A mesma chave com o mesmo payload devolve o resultado original; a mesma chave com payload diferente responde 409.
+### Money em centavos
 
-**Resposta `201` com `PENDING_SETTLEMENT`.** Uma transferência para a conta de teste `99999999-9` responde `201` com `status: "PENDING_SETTLEMENT"` porque o dinheiro já saiu e a transação já está gravada; a liquidação é que falha depois. Um `4xx` sugeriria que nada aconteceu; um `5xx` convidaria a retentar. Um replay com a mesma `Idempotency-Key`, depois do reversal, responde `status: "REVERSED"`.
+Os valores trafegam como `bigint` em centavos inteiros (por exemplo em `LedgerPosting`), nunca `float`, evitando erros de arredondamento. Ver [Currency as Value](https://martinfowler.com/bliki/CurrencyAsValue.html).
 
-**Transactional outbox.** A liquidação adiada não fica num `setTimeout` em memória: na mesma `UnitOfWork` que grava a transferência para `99999999-9`, a API insere em `outbox_events` uma linha `settlement.requested` com `available_at = now() + SIMULATED_SETTLEMENT_DELAY_MS`. A transferência e o pedido de liquidação são gravados juntos ou nenhum dos dois ([Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)). O `OutboxWorker` sobe com a API e, a cada `OUTBOX_POLL_INTERVAL_MS`, pega as linhas vencidas com `SELECT ... FOR UPDATE SKIP LOCKED`, então dois workers nunca tratam a mesma linha ao mesmo tempo. Para cada linha ele roda `TransferSettlement`; se a liquidação falha, chama `ReverseInconsistentTransfer`, que é idempotente pelo índice único de `reversal_of`, e marca a linha `PROCESSED`. Erros transitórios voltam para a fila com backoff exponencial (`OUTBOX_RETRY_BASE_MS`, dobrando a cada tentativa); depois de `OUTBOX_MAX_ATTEMPTS` a linha vira `DEAD` e é registrada no log. Se a API cair entre a transferência e a liquidação, a linha continua `PENDING` e o próximo processo faz o reversal sozinho, sem replay do cliente. No desligamento (`SIGTERM`), o worker para de consultar e espera o lote em andamento. Métricas: `outbox_events_processed_total{type,outcome}` e `outbox_events_pending`.
+### Ledger
 
-**Drizzle.** O ORM é fortemente tipado e deixa explícito o controle de concorrência com `SELECT ... FOR UPDATE`, adquirindo locks nas linhas envolvidas. As contas são bloqueadas na ordem estável do `id` interno, para evitar deadlock. O Postgres serializa operações simultâneas de saldo sobre as mesmas contas. Ver [Race conditions e locks](https://dev.to/lerian/race-conditions-e-locks-garantindo-a-integridade-das-transacoes-financeiras-24b3).
+Os lançamentos contábeis são imutáveis. Em vez de atualizar um campo de saldo, cada transação segue partidas dobradas: exatamente um débito e um crédito que se anulam. Não há coluna de saldo em `accounts`; o saldo atual é o `balance_after` do último lançamento da conta. Nada é editado: uma devolução (`REFUND`, pedida pelo usuário) ou um reversal (`REVERSAL`, feito pelo sistema por inconsistência) cria uma nova transação com lançamentos opostos.
 
-**Pessimistic lock.** `FOR UPDATE` é um bloqueio pessimista: no Postgres ele impede writes concorrentes e outras leituras com lock (`FOR UPDATE` / `FOR SHARE`) nessas linhas até o commit. Um `SELECT` simples não fica bloqueado (snapshot do MVCC). Assim, transferências concorrentes nas mesmas contas se serializam e a checagem de saldo sempre usa o valor mais recente.
+### Refund e reversal compartilham a lógica de compensação
 
-**Nest.js.** Os módulos e a injeção de dependências do Nest encaixam na Clean Architecture: a aplicação recebe as portas, e o infra é plugado no módulo.
+Os dois usam `buildCompensatingPostings` e se ligam à original pela coluna única `reversal_of`, então a movimentação é compensada no máximo uma vez. Devolver algo já revertido responde 409 `ALREADY_REVERSED`; devolver duas vezes, 409 `ALREADY_REFUNDED`. A diferença está no tipo (`REFUND` x `REVERSAL`), em `initiatedBy` (`user` x `system`), no rótulo do extrato e nas métricas (`ledger_refunds_total` x `ledger_reversals_total`).
 
-**Next.js (App Router e Server Actions).** O token fica num cookie `httpOnly` (`gac_session`), definido por uma Server Action; o navegador nunca vê o JWT.
+A lógica compartilhada está em [`compensation.ts`](apps/api/src/modules/ledger/domain/compensation.ts).
 
-**SSE.** As atualizações da carteira são unidirecionais (servidor → cliente). SSE cobre esse caso com menos complexidade do que um WebSocket.
+### Idempotency-Key
+
+O header `Idempotency-Key` impede que a mesma operação seja processada duas vezes por engano. A mesma chave com o mesmo payload devolve o resultado original; a mesma chave com payload diferente responde 409.
+
+### Resposta `201` com `PENDING_SETTLEMENT`
+
+Uma transferência para a conta de teste `99999999-9` responde `201` com `status: "PENDING_SETTLEMENT"` porque o dinheiro já saiu e a transação já está gravada; a liquidação é que falha depois. Um `4xx` sugeriria que nada aconteceu; um `5xx` convidaria a retentar. Um replay com a mesma `Idempotency-Key`, depois do reversal, responde `status: "REVERSED"`.
+
+### Transactional outbox
+
+A liquidação adiada não fica num `setTimeout` em memória: na mesma `UnitOfWork` que grava a transferência para `99999999-9`, a API insere em `outbox_events` uma linha `settlement.requested` com `available_at = now() + SIMULATED_SETTLEMENT_DELAY_MS`. A transferência e o pedido de liquidação são gravados juntos ou nenhum dos dois ([Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)).
+
+O `OutboxWorker` sobe com a API e, a cada `OUTBOX_POLL_INTERVAL_MS`, pega as linhas vencidas com `SELECT ... FOR UPDATE SKIP LOCKED`, então dois workers nunca tratam a mesma linha ao mesmo tempo. Para cada linha ele roda `TransferSettlement`; se a liquidação falha, chama `ReverseInconsistentTransfer`, que é idempotente pelo índice único de `reversal_of`, e marca a linha `PROCESSED`.
+
+Erros transitórios voltam para a fila com backoff exponencial (`OUTBOX_RETRY_BASE_MS`, dobrando a cada tentativa); depois de `OUTBOX_MAX_ATTEMPTS` a linha vira `DEAD` e é registrada no log. Se a API cair entre a transferência e a liquidação, a linha continua `PENDING` e o próximo processo faz o reversal sozinho, sem replay do cliente. No desligamento (`SIGTERM`), o worker para de consultar e espera o lote em andamento.
+
+Métricas: `outbox_events_processed_total{type,outcome}` e `outbox_events_pending`.
+
+### Drizzle
+
+O ORM é fortemente tipado e deixa explícito o controle de concorrência com `SELECT ... FOR UPDATE`, adquirindo locks nas linhas envolvidas. As contas são bloqueadas na ordem estável do `id` interno, para evitar deadlock. O Postgres serializa operações simultâneas de saldo sobre as mesmas contas. Ver [Race conditions e locks](https://dev.to/lerian/race-conditions-e-locks-garantindo-a-integridade-das-transacoes-financeiras-24b3).
+
+### Pessimistic lock
+
+`FOR UPDATE` é um bloqueio pessimista: no Postgres ele impede writes concorrentes e outras leituras com lock (`FOR UPDATE` / `FOR SHARE`) nessas linhas até o commit. Um `SELECT` simples não fica bloqueado (snapshot do MVCC). Assim, transferências concorrentes nas mesmas contas se serializam e a checagem de saldo sempre usa o valor mais recente.
+
+### Nest.js
+
+Os módulos e a injeção de dependências do Nest encaixam na Clean Architecture: a aplicação recebe as portas, e o infra é plugado no módulo.
+
+### Next.js (App Router e Server Actions)
+
+O token fica num cookie `httpOnly` (`gac_session`), definido por uma Server Action; o navegador nunca vê o JWT.
+
+### SSE
+
+As atualizações da carteira são unidirecionais (servidor → cliente). SSE cobre esse caso com menos complexidade do que um WebSocket.
 
 ## ✅ Requisitos
 
-**Cadastro.** `POST /auth/register` cria o usuário e abre a conta `USER` na mesma transação.
-[`registerUser.ts`](apps/api/src/modules/auth/application/commands/registerUser.ts),
-[`authController.ts`](apps/api/src/modules/auth/infra/http/authController.ts),
-[`drizzleUserRepository.ts`](apps/api/src/modules/auth/infra/persistence/drizzleUserRepository.ts),
-[`drizzleAccountRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleAccountRepository.ts),
-[`cadastro/actions.ts`](apps/web/src/app/cadastro/actions.ts),
-[`cadastro/page.tsx`](apps/web/src/app/cadastro/page.tsx).
-Testes: [`register.e2e.ts`](apps/api/test/auth/register.e2e.ts), [`registration.spec.ts`](apps/web/e2e/registration.spec.ts).
+### Cadastro
 
-**Autenticação.** O login emite um JWT; o web grava o token no cookie `httpOnly` `gac_session`.
-[`authenticate.ts`](apps/api/src/modules/auth/application/commands/authenticate.ts),
-[`authController.ts`](apps/api/src/modules/auth/infra/http/authController.ts),
-[`authGuard.ts`](apps/api/src/modules/auth/infra/http/authGuard.ts),
-[`jwtTokenService.ts`](apps/api/src/modules/auth/infra/jwtTokenService.ts),
-[`login/actions.ts`](apps/web/src/app/login/actions.ts),
-[`session.ts`](apps/web/src/lib/session.ts).
-Testes: [`login.e2e.ts`](apps/api/test/auth/login.e2e.ts), [`login.spec.ts`](apps/web/e2e/login.spec.ts).
+`POST /auth/register` cria o usuário e abre a conta `USER` na mesma transação.
 
-**Enviar, receber e depositar.** A transferência move centavos entre duas contas `USER` em partidas dobradas; o destinatário é confirmado pelo `accountNumber`. Receber é ser o destino dessa transferência — o número da conta aparece na home. O depósito credita a conta a partir de `EXTERNAL_CASH`.
-Enviar: [`transferFunds.ts`](apps/api/src/modules/ledger/application/commands/transferFunds.ts),
-[`transferController.ts`](apps/api/src/modules/ledger/infra/http/transferController.ts),
-[`lookupRecipient.ts`](apps/api/src/modules/ledger/application/queries/lookupRecipient.ts),
-[`transferDialog.tsx`](apps/web/src/app/carteira/transferDialog.tsx),
-[`transferActions.ts`](apps/web/src/app/carteira/transferActions.ts),
-[`transfers.e2e.ts`](apps/api/test/ledger/transfers.e2e.ts).
-Receber: [`accountNumberLine.tsx`](apps/web/src/components/molecules/accountNumberLine.tsx).
-Depositar: [`depositFunds.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.ts),
-[`accountController.ts`](apps/api/src/modules/ledger/infra/http/accountController.ts),
-[`posting.ts`](apps/api/src/modules/ledger/domain/posting.ts),
-[`depositDialog.tsx`](apps/web/src/app/carteira/depositDialog.tsx),
-[`carteira/actions.ts`](apps/web/src/app/carteira/actions.ts),
-[`depositFunds.spec.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.spec.ts).
+- **Código:** [`registerUser.ts`](apps/api/src/modules/auth/application/commands/registerUser.ts), [`authController.ts`](apps/api/src/modules/auth/infra/http/authController.ts), [`drizzleUserRepository.ts`](apps/api/src/modules/auth/infra/persistence/drizzleUserRepository.ts), [`drizzleAccountRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleAccountRepository.ts), [`cadastro/actions.ts`](apps/web/src/app/cadastro/actions.ts), [`cadastro/page.tsx`](apps/web/src/app/cadastro/page.tsx)
+- **Testes:** [`register.e2e.ts`](apps/api/test/auth/register.e2e.ts), [`registration.spec.ts`](apps/web/e2e/registration.spec.ts)
 
-**Saldo na transferência e depósito com saldo negativo.** Antes de transferir, `TransferFunds` confere o saldo depois do `FOR UPDATE` e lança `InsufficientFundsError` se não houver fundos. O depósito soma o valor ao saldo atual: em `post`, `balanceAfter` é `previous + amount`, inclusive quando `previous` é negativo.
-[`transferFunds.ts`](apps/api/src/modules/ledger/application/commands/transferFunds.ts),
-[`insufficientFundsError.ts`](apps/api/src/modules/ledger/domain/errors/insufficientFundsError.ts),
-[`drizzleLedgerRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleLedgerRepository.ts),
-[`depositFunds.spec.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.spec.ts) (caso “adds the amount to a negative account balance”),
-[`carteira.spec.ts`](apps/web/e2e/carteira.spec.ts).
+### Autenticação
 
-**Devolução (refund).** Por solicitação do usuário, depois que a movimentação foi concluída, `POST /accounts/me/transactions/:id/refund` executa `RefundTransaction` e cria uma transação `REFUND` com lançamentos opostos (depósito: o depositante; transferência: o destinatário). O débito e o crédito de cada operação entram na mesma `UnitOfWork`: ou os dois lançamentos são gravados, ou a transação inteira é desfeita, o que evita um lançamento parcial. Na interface, o botão é Devolver e o lançamento aparece como **Devolução**.
-[`refundTransaction.ts`](apps/api/src/modules/ledger/application/commands/refundTransaction.ts),
-[`refundController.ts`](apps/api/src/modules/ledger/infra/http/refundController.ts),
-[`unitOfWork.ts`](apps/api/src/shared/application/ports/unitOfWork.ts),
-[`refundDialog.tsx`](apps/web/src/app/carteira/refundDialog.tsx),
-[`refundActions.ts`](apps/web/src/app/carteira/refundActions.ts),
-[`refunds.e2e.ts`](apps/api/test/ledger/refunds.e2e.ts).
+O login emite um JWT; o web grava o token no cookie `httpOnly` `gac_session`.
 
-**Reversão por inconsistência (reversal).** Em caso de inconsistência, o sistema reverte sozinho, depois da liquidação — como no [artigo da GoCardless](https://gocardless.com/en-us/guides/posts/difference-between-refund-and-reversal-transaction): refund é pedido por quem recebeu, depois de concluído (nossa Devolução); reversal é o sistema desfazendo por erro ou falha. Uma transferência para a conta de teste `99999999-9` debita o remetente, responde `201` com `status: "PENDING_SETTLEMENT"` e já aparece no extrato (com o status “Em liquidação”). O pedido de liquidação é gravado no outbox (`outbox_events`) na mesma transação da transferência. Cerca de 4 segundos depois (`SIMULATED_SETTLEMENT_DELAY_MS`), o worker do outbox roda a etapa de liquidação (`TransferSettlement`), que falha de propósito. `ReverseInconsistentTransfer` então cria, em outra `UnitOfWork`, um `REVERSAL` com `reason: "inconsistency"` e `initiatedBy: "system"`, publica `account.updated` e o valor volta para a conta. É idempotente e não tem endpoint: só o sistema o dispara. Como o pedido está no banco, o reversal acontece mesmo se a API reiniciar logo depois da transferência. No extrato o lançamento passa a **Revertida** e o reversal aparece como **Reversal**, em amarelo.
-[`reverseInconsistentTransfer.ts`](apps/api/src/modules/ledger/application/commands/reverseInconsistentTransfer.ts),
-[`simulatedTransferSettlement.ts`](apps/api/src/modules/ledger/infra/settlement/simulatedTransferSettlement.ts),
-[`processOutboxEvents.ts`](apps/api/src/modules/ledger/application/commands/processOutboxEvents.ts),
-[`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts),
-[`drizzleOutboxRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleOutboxRepository.ts),
-[`simulatedFailureAccount.ts`](apps/api/src/modules/ledger/domain/simulatedFailureAccount.ts),
-[`accountEventToastMessage.ts`](apps/web/src/lib/accountEventToastMessage.ts),
-[`inconsistencyReversals.e2e.ts`](apps/api/test/ledger/inconsistencyReversals.e2e.ts),
-[`outbox.e2e.ts`](apps/api/test/ledger/outbox.e2e.ts).
+- **Código:** [`authenticate.ts`](apps/api/src/modules/auth/application/commands/authenticate.ts), [`authController.ts`](apps/api/src/modules/auth/infra/http/authController.ts), [`authGuard.ts`](apps/api/src/modules/auth/infra/http/authGuard.ts), [`jwtTokenService.ts`](apps/api/src/modules/auth/infra/jwtTokenService.ts), [`login/actions.ts`](apps/web/src/app/login/actions.ts), [`session.ts`](apps/web/src/lib/session.ts)
+- **Testes:** [`login.e2e.ts`](apps/api/test/auth/login.e2e.ts), [`login.spec.ts`](apps/web/e2e/login.spec.ts)
 
-**Diferenciais.** [Docker Compose](docker-compose.yml); testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`; este README; observabilidade em [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts) e logs com `x-correlation-id` em [`appModule.ts`](apps/api/src/appModule.ts); outbox transacional e reversal automático por inconsistência em [`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts); Server Actions em cadastro, login, depósito, transferência e devolução.
+### Enviar, receber e depositar
+
+A transferência move centavos entre duas contas `USER` em partidas dobradas; o destinatário é confirmado pelo `accountNumber`. Receber é ser o destino dessa transferência — o número da conta aparece na home. O depósito credita a conta a partir de `EXTERNAL_CASH`.
+
+- **Código:**
+  - **Enviar:** [`transferFunds.ts`](apps/api/src/modules/ledger/application/commands/transferFunds.ts), [`transferController.ts`](apps/api/src/modules/ledger/infra/http/transferController.ts), [`lookupRecipient.ts`](apps/api/src/modules/ledger/application/queries/lookupRecipient.ts), [`transferDialog.tsx`](apps/web/src/app/carteira/transferDialog.tsx), [`transferActions.ts`](apps/web/src/app/carteira/transferActions.ts)
+  - **Receber:** [`accountNumberLine.tsx`](apps/web/src/components/molecules/accountNumberLine.tsx)
+  - **Depositar:** [`depositFunds.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.ts), [`accountController.ts`](apps/api/src/modules/ledger/infra/http/accountController.ts), [`posting.ts`](apps/api/src/modules/ledger/domain/posting.ts), [`depositDialog.tsx`](apps/web/src/app/carteira/depositDialog.tsx), [`carteira/actions.ts`](apps/web/src/app/carteira/actions.ts)
+- **Testes:** [`transfers.e2e.ts`](apps/api/test/ledger/transfers.e2e.ts), [`depositFunds.spec.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.spec.ts)
+
+### Saldo na transferência e depósito com saldo negativo
+
+Antes de transferir, `TransferFunds` confere o saldo depois do `FOR UPDATE` e lança `InsufficientFundsError` se não houver fundos. O depósito soma o valor ao saldo atual: em `post`, `balanceAfter` é `previous + amount`, inclusive quando `previous` é negativo.
+
+- **Código:** [`transferFunds.ts`](apps/api/src/modules/ledger/application/commands/transferFunds.ts), [`insufficientFundsError.ts`](apps/api/src/modules/ledger/domain/errors/insufficientFundsError.ts), [`drizzleLedgerRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleLedgerRepository.ts)
+- **Testes:** [`depositFunds.spec.ts`](apps/api/src/modules/ledger/application/commands/depositFunds.spec.ts) (caso “adds the amount to a negative account balance”), [`carteira.spec.ts`](apps/web/e2e/carteira.spec.ts)
+
+### Devolução (refund)
+
+Por solicitação do usuário, depois que a movimentação foi concluída, `POST /accounts/me/transactions/:id/refund` executa `RefundTransaction` e cria uma transação `REFUND` com lançamentos opostos (depósito: o depositante; transferência: o destinatário). O débito e o crédito de cada operação entram na mesma `UnitOfWork`: ou os dois lançamentos são gravados, ou a transação inteira é desfeita, o que evita um lançamento parcial. Na interface, o botão é Devolver e o lançamento aparece como **Devolução**.
+
+- **Código:** [`refundTransaction.ts`](apps/api/src/modules/ledger/application/commands/refundTransaction.ts), [`refundController.ts`](apps/api/src/modules/ledger/infra/http/refundController.ts), [`unitOfWork.ts`](apps/api/src/shared/application/ports/unitOfWork.ts), [`refundDialog.tsx`](apps/web/src/app/carteira/refundDialog.tsx), [`refundActions.ts`](apps/web/src/app/carteira/refundActions.ts)
+- **Testes:** [`refunds.e2e.ts`](apps/api/test/ledger/refunds.e2e.ts)
+
+### Reversão por inconsistência (reversal)
+
+Em caso de inconsistência, o sistema reverte sozinho depois da liquidação — como no [artigo da GoCardless](https://gocardless.com/en-us/guides/posts/difference-between-refund-and-reversal-transaction): refund é pedido por quem recebeu, depois de concluído (nossa Devolução); reversal é o sistema desfazendo por erro ou falha. Uma transferência para a conta de teste `99999999-9` aparece no extrato como “Em liquidação”; a liquidação (`TransferSettlement`) falha de propósito e `ReverseInconsistentTransfer` cria, em outra `UnitOfWork`, um `REVERSAL` com `reason: "inconsistency"` e `initiatedBy: "system"`, publica `account.updated` e o valor volta para a conta. Não tem endpoint (só o sistema dispara), é idempotente e ocorre mesmo se a API reiniciar, porque o pedido de liquidação já está no outbox. No extrato o lançamento passa a **Revertida** e o reversal aparece como **Reversal**, em amarelo.
+
+- **Código:** [`reverseInconsistentTransfer.ts`](apps/api/src/modules/ledger/application/commands/reverseInconsistentTransfer.ts), [`simulatedTransferSettlement.ts`](apps/api/src/modules/ledger/infra/settlement/simulatedTransferSettlement.ts), [`processOutboxEvents.ts`](apps/api/src/modules/ledger/application/commands/processOutboxEvents.ts), [`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts), [`drizzleOutboxRepository.ts`](apps/api/src/modules/ledger/infra/persistence/drizzleOutboxRepository.ts), [`simulatedFailureAccount.ts`](apps/api/src/modules/ledger/domain/simulatedFailureAccount.ts), [`accountEventToastMessage.ts`](apps/web/src/lib/accountEventToastMessage.ts)
+- **Testes:** [`inconsistencyReversals.e2e.ts`](apps/api/test/ledger/inconsistencyReversals.e2e.ts), [`outbox.e2e.ts`](apps/api/test/ledger/outbox.e2e.ts)
+
+### Diferenciais
+
+O projeto roda em Docker Compose, tem testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`, e este README. Há observabilidade (health, métricas e logs com `x-correlation-id`), outbox transacional com reversal automático por inconsistência, e Server Actions em cadastro, login, depósito, transferência e devolução.
+
+- **Código:** [Docker Compose](docker-compose.yml), [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts), [`appModule.ts`](apps/api/src/appModule.ts), [`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts)
 
 ## 🔭 Implementações futuras
 
