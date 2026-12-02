@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MetricsModule } from '@/metrics/metricsModule.js';
 import { DepositFunds } from './application/commands/depositFunds.js';
 import { TransferFunds } from './application/commands/transferFunds.js';
+import { ProcessOutboxEvents } from './application/commands/processOutboxEvents.js';
 import { RefundTransaction } from './application/commands/refundTransaction.js';
 import { ReverseInconsistentTransfer } from './application/commands/reverseInconsistentTransfer.js';
 import { GetAccount } from './application/queries/getAccount.js';
@@ -13,6 +14,7 @@ import { IdempotencyKeyRepository } from './domain/ports/idempotencyKeyRepositor
 import { LedgerRepository } from './domain/ports/ledgerRepository.js';
 import { SettlementScheduler } from './domain/ports/settlementScheduler.js';
 import { TransferSettlement } from './domain/ports/transferSettlement.js';
+import { OutboxRepository } from './domain/ports/outboxRepository.js';
 import { UserNameDirectory } from './domain/ports/userNameDirectory.js';
 import { InProcessAccountEventPublisher } from './infra/events/inProcessAccountEventPublisher.js';
 import { AccountController } from './infra/http/accountController.js';
@@ -23,7 +25,13 @@ import { RefundController } from './infra/http/refundController.js';
 import { DrizzleAccountRepository } from './infra/persistence/drizzleAccountRepository.js';
 import { DrizzleIdempotencyKeyRepository } from './infra/persistence/drizzleIdempotencyKeyRepository.js';
 import { DrizzleLedgerRepository } from './infra/persistence/drizzleLedgerRepository.js';
+import { DrizzleOutboxRepository } from './infra/persistence/drizzleOutboxRepository.js';
 import { DrizzleUserNameDirectory } from './infra/persistence/drizzleUserNameDirectory.js';
+import {
+  OUTBOX_CONFIG,
+  loadOutboxConfig,
+} from './infra/outbox/outboxConfig.js';
+import { OutboxWorker } from './infra/outbox/outboxWorker.js';
 import { DelayedSettlementScheduler } from './infra/settlement/delayedSettlementScheduler.js';
 import { SimulatedTransferSettlement } from './infra/settlement/simulatedTransferSettlement.js';
 import {
@@ -45,6 +53,8 @@ import {
     TransferFunds,
     RefundTransaction,
     ReverseInconsistentTransfer,
+    ProcessOutboxEvents,
+    OutboxWorker,
     GetAccount,
     ListAccountTransactions,
     LookupRecipient,
@@ -57,6 +67,8 @@ import {
     { provide: UserNameDirectory, useClass: DrizzleUserNameDirectory },
     { provide: TransferSettlement, useClass: SimulatedTransferSettlement },
     { provide: SettlementScheduler, useClass: DelayedSettlementScheduler },
+    { provide: OutboxRepository, useClass: DrizzleOutboxRepository },
+    { provide: OUTBOX_CONFIG, useFactory: () => loadOutboxConfig() },
     { provide: SETTLEMENT_CONFIG, useFactory: () => loadSettlementConfig() },
     {
       provide: AccountEventPublisher,

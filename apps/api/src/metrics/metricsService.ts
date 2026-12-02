@@ -21,6 +21,8 @@ export class MetricsService implements OnModuleInit {
   readonly refundAmountCentsTotal: Counter;
   readonly reversalsTotal: Counter<'outcome' | 'original_type'>;
   readonly reversalAmountCentsTotal: Counter;
+  readonly outboxEventsProcessedTotal: Counter<'type' | 'outcome'>;
+  readonly outboxEventsPending: Gauge;
   readonly sseConnectionsOpen: Gauge;
   readonly sseEventsSentTotal: Counter<'event'>;
 
@@ -86,6 +88,19 @@ export class MetricsService implements OnModuleInit {
       registers: [this.register],
     });
 
+    this.outboxEventsProcessedTotal = new Counter({
+      name: 'outbox_events_processed_total',
+      help: 'Eventos do outbox tratados pelo worker, por tipo e resultado (settled, reversed, skipped, retried, dead)',
+      labelNames: ['type', 'outcome'],
+      registers: [this.register],
+    });
+
+    this.outboxEventsPending = new Gauge({
+      name: 'outbox_events_pending',
+      help: 'Eventos do outbox com status PENDING (vencidos ou não), medido a cada poll do worker',
+      registers: [this.register],
+    });
+
     this.sseConnectionsOpen = new Gauge({
       name: 'sse_connections_open',
       help: 'Conexões SSE abertas em GET /accounts/me/events',
@@ -137,6 +152,14 @@ export class MetricsService implements OnModuleInit {
     if (outcome === 'success' && amountCents !== undefined) {
       this.reversalAmountCentsTotal.inc(amountCents);
     }
+  }
+
+  recordOutboxEvent(type: string, outcome: string): void {
+    this.outboxEventsProcessedTotal.inc({ type, outcome });
+  }
+
+  setOutboxPending(total: number): void {
+    this.outboxEventsPending.set(total);
   }
 
   incrementSseConnections(): void {
