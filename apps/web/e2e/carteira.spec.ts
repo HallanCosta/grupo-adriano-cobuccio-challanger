@@ -436,17 +436,23 @@ test.describe("account home (/carteira)", () => {
     ).toBeVisible();
 
     const confirm = page.getByRole("button", { name: "Confirmar depósito" });
-    await Promise.all([
-      confirm.click({ noWaitAfter: true }),
-      confirm.click({ noWaitAfter: true }),
-    ]);
+    // Two clicks in the same turn, before React can set `pending` and
+    // disable the button. Two Playwright clicks in parallel are racy: the
+    // second often fails when the label becomes "Confirmando…".
+    await confirm.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
 
     await expect(
       page.getByRole("heading", { name: "Depósito concluído" }),
     ).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole("button", { name: "Fechar", exact: true }).click();
-    await expect(page.getByTestId("account-balance")).toHaveText("R$ 25,00");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("account-balance")).toHaveText("R$ 25,00", {
+      timeout: 15_000,
+    });
     await expect(page.getByText("Depósito via Pix")).toHaveCount(1);
   });
 
