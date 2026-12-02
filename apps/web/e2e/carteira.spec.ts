@@ -5,6 +5,10 @@ import {
   type Page,
 } from "@playwright/test";
 import { expectSingleBalance } from "./expectSingleBalance";
+import {
+  formatDepositInputFromCents,
+  getExternalCashBalanceCents,
+} from "./systemCash";
 import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -185,8 +189,6 @@ const forceNegativeBalance = async (
 const API_URL = process.env.PLAYWRIGHT_API_URL ?? "http://localhost:3001";
 const SESSION_COOKIE = "gac_session";
 const PASSWORD = "s3nha-forte";
-const SYSTEM_OPENING_CENTS_PLUS_ONE = 300_000_001;
-
 const uniqueEmail = () =>
   `e2e.carteira.${Date.now()}.${randomUUID()}@example.com`;
 
@@ -455,7 +457,9 @@ test.describe("account home (/carteira)", () => {
     await expect(page.getByText("Depósito via Pix")).toHaveCount(1);
   });
 
-  test("shows a Portuguese error when the system cannot cover the deposit", async ({
+  test("shows a Portuguese error when the system cannot cover the deposit", {
+    tag: "@external-cash-isolation",
+  }, async ({
     page,
     request,
     baseURL,
@@ -465,10 +469,15 @@ test.describe("account home (/carteira)", () => {
       email: uniqueEmail(),
     });
 
+    // Deposit one cent more than the *current* EXTERNAL_CASH balance, not the
+    // opening reserve plus one: another test may have credited cash first
+    // (forceNegativeBalance), and a hardcoded 3.000.000,01 would then succeed
+    // and drain the pool for the rest of the suite.
+    const amountCents = (await getExternalCashBalanceCents()) + 1;
     await openDeposit(page);
-    await fillDepositAmount(page, String(SYSTEM_OPENING_CENTS_PLUS_ONE));
+    await fillDepositAmount(page, String(amountCents));
     await expect(page.getByLabel("Valor do depósito")).toHaveValue(
-      "3.000.000,01",
+      formatDepositInputFromCents(amountCents),
     );
     await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Confirmar depósito" }).click();
