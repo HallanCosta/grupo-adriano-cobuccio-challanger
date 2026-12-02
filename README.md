@@ -2,7 +2,7 @@
 
 ![Home da carteira de Hállan Costa com saldo de R$ 500,00, as movimentações recentes (Depósito, Devolução, Revertida e Reversal em amarelo) e um aviso em tempo real de que Maria Silva devolveu R$ 80,00](docs/assets/carteira.png)
 
-Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**. O termo GAC usado no projeto é abreviação de **Grupo Adriano Cobuccio**
+Desafio técnico: monorepo com **Next.js** (`apps/web`), **Nest.js** (`apps/api`) e **TypeScript**. A forma principal de rodar o ambiente é o **Docker Compose**. O termo GAC usado no projeto é abreviação de **Grupo Adriano Cobuccio**.
 
 ## 📑 Sumário
 
@@ -43,7 +43,7 @@ As migrations são aplicadas automaticamente (serviço `migrate`) antes da API s
 | Metrics  | http://localhost:3001/metrics |
 | Postgres | `127.0.0.1:5432`              |
 
-Métricas em `/metrics`: `http_requests_total`, `http_request_duration_seconds`, `ledger_transfers_total`, `ledger_transfer_amount_cents_total`, `ledger_transfer_lookups_total`, `ledger_refunds_total`, `ledger_refund_amount_cents_total`, `ledger_reversals_total`, `ledger_reversal_amount_cents_total`, `sse_connections_open` e `sse_events_sent_total`.
+Métricas em `/metrics`: `http_requests_total`, `http_request_duration_seconds`, `ledger_transfers_total`, `ledger_transfer_amount_cents_total`, `ledger_transfer_lookups_total`, `ledger_refunds_total`, `ledger_refund_amount_cents_total`, `ledger_reversals_total`, `ledger_reversal_amount_cents_total`, `outbox_events_processed_total`, `outbox_events_pending`, `sse_connections_open` e `sse_events_sent_total`.
 
 ### Testando na prática
 
@@ -226,17 +226,22 @@ Depositar: [`depositFunds.ts`](apps/api/src/modules/ledger/application/commands/
 [`inconsistencyReversals.e2e.ts`](apps/api/test/ledger/inconsistencyReversals.e2e.ts),
 [`outbox.e2e.ts`](apps/api/test/ledger/outbox.e2e.ts).
 
-**Diferenciais.** [Docker Compose](docker-compose.yml); testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`; este README; observabilidade em [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts) e logs com `x-correlation-id` em [`appModule.ts`](apps/api/src/appModule.ts); Server Actions em cadastro, login, depósito, transferência e devolução.
+**Diferenciais.** [Docker Compose](docker-compose.yml); testes unitários (Vitest), e2e da API em `apps/api/test` e Playwright em `apps/web/e2e`; este README; observabilidade em [`healthController.ts`](apps/api/src/health/healthController.ts), [`metricsController.ts`](apps/api/src/metrics/metricsController.ts) e logs com `x-correlation-id` em [`appModule.ts`](apps/api/src/appModule.ts); outbox transacional e reversal automático por inconsistência em [`outboxWorker.ts`](apps/api/src/modules/ledger/infra/outbox/outboxWorker.ts); Server Actions em cadastro, login, depósito, transferência e devolução.
 
 ## 🔭 Implementações futuras
 
-- **Fila assíncrona.** BullMQ + Redis para tarefas em segundo plano, como notificações e conciliação — hoje essas ações rodam no pedido HTTP, sem fila.
-- **SSE em várias réplicas.** O publisher atual (`InProcessAccountEventPublisher`) fica em memória no mesmo processo. Para várias instâncias da API, os eventos precisariam ser distribuídos com `LISTEN`/`NOTIFY` do Postgres (ou Redis pub/sub). O reversal já é durável pelo outbox, mas o `account.updated` que ele publica só chega às conexões SSE do processo que o processou.
-- **Chaves Pix.** Ainda não há cadastro nem pagamento por chave Pix; no depósito, Pix entra só como metadado do método, sem gateway.
-- **Recuperação de senha.** Não há fluxo de “esqueci a senha” ou redefinição.
-- **Refresh token.** A sessão usa um único JWT no cookie `gac_session`; não há refresh token.
-- **Rate limiting.** Não há limite de requisições nas rotas de autenticação ou nas operações da carteira.
-- **Conciliação e reversão administrativa.** A reversão por inconsistência hoje é demonstrada com a conta `99999999-9`, e a liquidação já é durável pelo outbox (`outbox_events`). Faltam um job de conciliação que compare o ledger com o extrato de um parceiro externo, uma tela para reprocessar ou investigar linhas `DEAD` do outbox, e uma reversão disparada por um operador.
+- **Segurança**
+  - **Rate limiting.** Não há limite de requisições nas rotas de autenticação ou nas operações da carteira.
+  - **Refresh token.** A sessão usa um único JWT no cookie `gac_session`; não há refresh token.
+  - **Recuperação de senha.** Não há fluxo de “esqueci a senha” ou redefinição.
+- **Escala**
+  - **SSE em várias réplicas.** O publisher atual (`InProcessAccountEventPublisher`) fica em memória no mesmo processo. Para várias instâncias da API, os eventos precisariam ser distribuídos com `LISTEN`/`NOTIFY` do Postgres (ou Redis pub/sub). O reversal já é durável pelo outbox, mas o `account.updated` que ele publica só chega às conexões SSE do processo que o processou.
+  - **Fila dedicada** (BullMQ/Redis ou similar) só se o volume crescer — hoje o processamento assíncrono da liquidação e do reversal já roda no outbox transacional no Postgres.
+- **Operação**
+  - **Conciliação e operação.** Comparar o ledger com o extrato de um parceiro externo para detectar inconsistências reais, ter uma tela para investigar e reprocessar eventos `DEAD` do outbox e permitir uma reversão disparada por um operador, com auditoria.
+  - Limpeza de chaves de idempotência antigas (TTL) e arquivamento de eventos `PROCESSED` do outbox, já que as tabelas `idempotency_keys` e `outbox_events` só crescem.
+- **Produto**
+  - **Chaves Pix.** Ainda não há cadastro nem pagamento por chave Pix; no depósito, Pix entra só como metadado do método, sem gateway.
 
 ## 👨‍💻 Contribuidores
 |Autor|
