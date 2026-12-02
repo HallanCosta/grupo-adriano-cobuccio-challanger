@@ -4,6 +4,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgSequence,
@@ -194,9 +195,50 @@ export const idempotencyKeys = pgTable(
   ],
 );
 
+export const outboxEventStatus = pgEnum('outbox_event_status', [
+  'PENDING',
+  'PROCESSED',
+  'DEAD',
+]);
+
+/**
+ * Transactional outbox. Rows are inserted in the same transaction as the
+ * change that needs follow-up work (e.g. `settlement.requested` for a
+ * transfer to 99999999-9) and processed by the outbox worker after
+ * `available_at`, so the work survives a restart.
+ */
+export const outboxEvents = pgTable(
+  'outbox_events',
+  {
+    id: bigint('id', { mode: 'bigint' })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    type: text('type').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    status: outboxEventStatus('status').notNull().default('PENDING'),
+    attempts: integer('attempts').notNull().default(0),
+    availableAt: timestamp('available_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // The worker only scans due PENDING rows, oldest first.
+    index('outbox_events_pending_available_at_idx')
+      .on(table.availableAt, table.id)
+      .where(sql`status = 'PENDING'`),
+    check('outbox_events_attempts_not_negative', sql`attempts >= 0`),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type AccountRow = typeof accounts.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type LedgerEntryRow = typeof ledgerEntries.$inferSelect;
 export type IdempotencyKeyRow = typeof idempotencyKeys.$inferSelect;
+export type OutboxEventRow = typeof outboxEvents.$inferSelect;
